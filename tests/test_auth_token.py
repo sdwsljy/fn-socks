@@ -76,11 +76,15 @@ class TestAuthToken(unittest.TestCase):
     def test_publishes_token_copy_to_data_share(self):
         share = os.path.join(self.tmp.name, "share")
         os.makedirs(share)
+        # 模拟 1.1.4 留在共享目录的无扩展名旧副本
+        with open(os.path.join(share, "auth_token"), "w", encoding="utf-8") as f:
+            f.write("old-token")
         with mock.patch.dict(os.environ, {"TRIM_DATA_SHARE_PATHS": share}):
             target = app_main._publish_token_to_share("shared-token", self.log)
-        self.assertEqual(target, os.path.join(share, "auth_token"))
+        self.assertEqual(target, os.path.join(share, "auth_token.txt"))
         with open(target, "r", encoding="utf-8") as f:
             self.assertEqual(f.read(), "shared-token")
+        self.assertFalse(os.path.exists(os.path.join(share, "auth_token")))
         self.assertTrue(os.path.isfile(os.path.join(share, "登录令牌说明.txt")))
         self.assertFalse(os.path.exists(target + ".tmp"))
 

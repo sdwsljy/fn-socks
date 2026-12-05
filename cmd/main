@@ -15,7 +15,7 @@ PID_FILE="$DATA_DIR/server.pid"
 TOKEN_FILE="$DATA_DIR/auth_token"
 SHARE_TOKEN=""
 if [ -n "${TRIM_DATA_SHARE_PATHS:-}" ]; then
-  SHARE_TOKEN="${TRIM_DATA_SHARE_PATHS%%:*}/auth_token"
+  SHARE_TOKEN="${TRIM_DATA_SHARE_PATHS%%:*}/auth_token.txt"
 fi
 PORT="${TRIM_SERVICE_PORT:-15666}"
 

@@ -107,6 +107,7 @@ class TestFnosPackaging(unittest.TestCase):
         self.assertIn("token)", main)
         self.assertIn("cat \"$TOKEN_FILE\"", main)
         self.assertIn("SHARE_TOKEN", main)
+        self.assertIn("auth_token.txt", main)
 
     def test_declares_data_share_for_token_copy(self):
         resource = json.loads((ROOT / "config" / "resource").read_text(encoding="utf-8"))

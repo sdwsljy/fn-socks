@@ -28,7 +28,8 @@ from .subscriptions import SubscriptionManager
 from .web import App, Server
 
 DEFAULT_PORT = 8080
-TOKEN_FILE = "auth_token"  # 存放在 data_dir 顶层
+TOKEN_FILE = "auth_token"  # 私有权威令牌，沿用无扩展名以兼容旧版本
+SHARE_TOKEN_FILE = "auth_token.txt"  # 共享目录副本，使用 .txt 便于 NAS 文件管理器直接打开
 
 
 def _resolve_auth_token(args, data_dir, logger):
@@ -119,7 +120,7 @@ def _share_dirs():
 def _publish_token_to_share(token, logger):
     """把登录令牌副本写到用户可见共享目录，方便不熟悉应用私有目录的用户查找。
 
-    权威令牌仍在 data_dir/auth_token；共享目录只放副本。副本权限 0600，
+    权威令牌仍在 data_dir/auth_token；共享目录只放 auth_token.txt 副本。
     只有应用包用户和 root 可读，避免同一共享目录的其他用户拿到管理权限。
     写入失败不影响登录。
     """
@@ -129,7 +130,8 @@ def _publish_token_to_share(token, logger):
     if not dirs:
         logger.info("未找到数据共享目录，跳过登录令牌副本")
         return ""
-    target = os.path.join(dirs[0], TOKEN_FILE)
+    target = os.path.join(dirs[0], SHARE_TOKEN_FILE)
+    legacy = os.path.join(dirs[0], TOKEN_FILE)
     tmp_path = target + ".tmp"
     try:
         fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -139,6 +141,13 @@ def _publish_token_to_share(token, logger):
             os.fsync(f.fileno())
         os.chmod(tmp_path, 0o600)
         os.replace(tmp_path, target)
+        # 1.1.4 及更早版本在共享目录写的是无扩展名的 auth_token。
+        # 升级后清理旧副本，避免用户误打开旧文件或误以为令牌未更新。
+        if legacy != target and os.path.isfile(legacy):
+            try:
+                os.unlink(legacy)
+            except OSError:
+                pass
     except OSError as e:
         try:
             if os.path.exists(tmp_path):
@@ -152,7 +161,7 @@ def _publish_token_to_share(token, logger):
         try:
             with open(note_path, "w", encoding="utf-8") as f:
                 f.write(
-                    "本目录的 auth_token 是 fn-socks 登录令牌。\n"
+                    "本目录的 auth_token.txt 是 fn-socks 登录令牌。\n"
                     "拥有该文件等同于拥有 fn-socks 管理后台登录权限，请勿转发或公开分享。\n"
                     "令牌也可在 SSH 中执行 sudo /var/apps/fn-socks/cmd/main token 查看。\n"
                 )

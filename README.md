@@ -173,7 +173,7 @@ python tools/run_dev.py --core-path /path/to/sing-box
   （**仅本地 dev 用，存在严重安全风险**）。令牌文件权限为 `0600`，数据目录权限为 `0700`。
   安装后可执行 `/var/apps/fn-socks/cmd/main token` 查看令牌文件路径与内容；登录页也会显示实际路径。
   应用通过 `config/resource` 声明共享目录 `fn-socks`，启动时会把令牌副本写到
-  `/vol1/@appshare/fn-socks/auth_token`（随存储卷编号变化），方便在文件管理器中找到。
+  `/vol1/@appshare/fn-socks/auth_token.txt`（随存储卷编号变化），方便在文件管理器中直接打开；
   **该副本权限为 `0600`，但仍包含管理后台凭据**；不要转发、截图或公开分享，并限制该共享目录的访问权限。
   若令牌文件不可读或为空，启动时会自动重建；无法写入时启动直接失败并在 `$TRIM_TEMP_LOGFILE` 给出明确错误，
   不会再出现“服务已启动但拿不到令牌”的情况。
