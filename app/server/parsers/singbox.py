@@ -9,7 +9,7 @@ def _to_node(ob):
     if not isinstance(ob, dict):
         return None
     otype = str(ob.get("type") or "").lower()
-    if otype in ("", "selector", "urltest", "loadbalance", "block", "dns", "wireguard", "tor", "ssh"):
+    if otype in ("", "direct", "selector", "urltest", "loadbalance", "block", "dns", "wireguard", "tor", "ssh"):
         return None
     server = str(ob.get("server") or "")
     try:

@@ -385,12 +385,13 @@ class TestConfigGen(unittest.TestCase):
         self.assertEqual(ob["type"], "hysteria2")
         self.assertTrue(ob["tls"]["insecure"])
 
-    def test_unsupported_falls_back_direct(self):
-        cfg = config_gen.build_config(
-            {"listen": "0.0.0.0", "port": 1080},
-            {"name": "x", "type": "wireguard", "server": "1.2.3.4", "port": 51820, "data": {"unsupported": True}},
-        )
-        self.assertEqual(cfg["route"]["rules"][0]["outbound"], "direct")
+    def test_unsupported_node_fails_closed(self):
+        # 不能静默回退 direct：否则用户以为在走代理，实际流量直连泄露。
+        with self.assertRaises(ValueError):
+            config_gen.build_config(
+                {"listen": "0.0.0.0", "port": 1080},
+                {"name": "x", "type": "wireguard", "server": "1.2.3.4", "port": 51820, "data": {"unsupported": True}},
+            )
 
 
 if __name__ == "__main__":

@@ -35,11 +35,14 @@ def _resolve_auth_token(args, data_dir, logger):
     """决定本次使用的 auth_token：
 
     优先级：--auth-token > --auth-token-file > data_dir/auth_token > 自动生成并持久化。
-    --no-auto-token 显式禁用鉴权（仅本地 dev 使用，强烈不建议生产开启）。
+    --no-auto-token 仅在显式设置 FN_SOCKS_ALLOW_NO_AUTH=1 时生效（仅本地 dev）。
     """
     if args.no_auto_token:
-        logger.warn("已通过 --no-auto-token 禁用 Web 鉴权，存在严重安全风险")
-        return None
+        # 仅允许在明确设置环境变量的本地开发场景关闭鉴权，避免误把生产服务裸奔。
+        if os.environ.get("FN_SOCKS_ALLOW_NO_AUTH", "").lower() in ("1", "true", "yes"):
+            logger.warn("已通过 --no-auto-token 禁用 Web 鉴权（FN_SOCKS_ALLOW_NO_AUTH=1），仅限本地开发")
+            return None
+        logger.error("拒绝 --no-auto-token：如需本地无鉴权调试，请设置 FN_SOCKS_ALLOW_NO_AUTH=1")
     if args.auth_token:
         return args.auth_token
     if args.auth_token_file:
@@ -56,13 +59,18 @@ def _resolve_auth_token(args, data_dir, logger):
             with open(token_path, "r", encoding="utf-8") as f:
                 existing = f.read().strip()
             if existing:
+                try:
+                    os.chmod(token_path, 0o600)
+                except OSError:
+                    pass
                 return existing
     except OSError:
         pass
     # 自动生成并持久化：用户首次启动从该文件取出
     new_token = secrets.token_urlsafe(24)
     try:
-        with open(token_path, "w", encoding="utf-8") as f:
+        fd = os.open(token_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(new_token)
         try:
             os.chmod(token_path, 0o600)
@@ -126,6 +134,10 @@ def main(argv=None):
 
     data_dir = os.path.abspath(args.data_dir)
     util.ensure_dir(data_dir)
+    try:
+        os.chmod(data_dir, 0o700)  # 数据目录含令牌、订阅链接和节点凭据
+    except OSError:
+        pass
 
     app_log = os.path.join(data_dir, "logs", "app.log")
     core_log = os.path.join(data_dir, "logs", "core.log")
@@ -194,7 +206,7 @@ def main(argv=None):
     finally:
         logger.info("收到退出信号，正在停止代理核心并关闭服务...")
         subs.stop_auto_updater()
-        core.stop(wait=False)
+        core.stop(wait=True)
         server.stop()
     return 0
 

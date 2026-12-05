@@ -5,3 +5,4 @@ build/
 dist/
 *.fpk
 app/bin/sing-box
+app/bin/sing-box.sha256

@@ -10,11 +10,16 @@ from . import helpers
 
 
 def make_node(ptype, name, server, port, data):
+    try:
+        port_num = int(port) if port else 0
+    except (TypeError, ValueError):
+        port_num = 0
+    server = str(server or "").strip()
     return {
-        "name": (name or "").strip() or "%s:%s" % (server or "?", port or "?"),
+        "name": (name or "").strip() or "%s:%s" % (server or "?", port_num or "?"),
         "type": ptype,
-        "server": server or "",
-        "port": int(port) if port else 0,
+        "server": server,
+        "port": port_num,
         "data": data or {},
     }
 
@@ -49,6 +54,8 @@ def parse_ss(rest, fragment=""):
 
     if not method or password is None:
         return None
+    method = helpers.unquote_text(method).strip()
+    password = helpers.unquote_text(password)
     host, port = helpers.parse_host_port(hostport)
     if not host or not port:
         return None
@@ -58,7 +65,11 @@ def parse_ss(rest, fragment=""):
         qs = urllib.parse.parse_qs(query)
         plugin = helpers.qs_get(qs, "plugin")
         if plugin:
-            data["plugin"] = plugin
+            plugin_name, plugin_opts = helpers.split_plugin(plugin)
+            if plugin_name:
+                data["plugin"] = plugin_name
+            if plugin_opts:
+                data["plugin_opts"] = plugin_opts
     return make_node("ss", fragment, host, port, data)
 
 
@@ -99,25 +110,33 @@ def parse_ssr(rest, fragment=""):
 
 
 def _g(src, key, default=None):
-    v = src.get(key)
-    if v is None:
+    """查询参数取值：大小写不敏感，列表取首个。"""
+    if not src:
         return default
-    if isinstance(v, list):
-        v = v[0] if v else default
-    return v
+    lk = str(key).lower()
+    for k, v in src.items():
+        if str(k).lower() != lk:
+            continue
+        if v is None:
+            return default
+        if isinstance(v, list):
+            return v[0] if v else default
+        return v
+    return default
 
 
 def _vmess_transport(net, vm):
-    data = {"network": net or "tcp"}
+    net = (net or "tcp").lower()
+    data = {"network": net}
     host = _g(vm, "host") or _g(vm, "Host")
     path = _g(vm, "path") or ""
-    if net in ("ws", "http", "h2", "httpupgrade"):
+    if net in ("ws", "http", "h2", "http2", "httpupgrade"):
         if host:
             data["host"] = host
         if path:
             data["path"] = path
     elif net == "grpc":
-        svc = _g(vm, "serviceName") or _g(vm, "path") or ""
+        svc = _g(vm, "serviceName") or _g(vm, "service_name") or _g(vm, "path") or ""
         if svc:
             data["service_name"] = svc
     elif net in ("kcp", "mkcp"):
@@ -126,21 +145,28 @@ def _vmess_transport(net, vm):
         if seed:
             data["seed"] = seed
     elif net == "quic":
-        data["quic_security"] = _g(vm, "host") or "none"
-        data["quic_key"] = _g(vm, "path") or ""
-        data["head_type"] = _g(vm, "type") or "none"
+        data["quic_security"] = _g(vm, "quicSecurity") or _g(vm, "quic_security") or _g(vm, "host") or "none"
+        data["quic_key"] = _g(vm, "key") or _g(vm, "quic_key") or _g(vm, "path") or ""
+        data["head_type"] = _g(vm, "type") or _g(vm, "head_type") or "none"
     tls = str(_g(vm, "tls") or _g(vm, "security") or "").lower()
-    if tls in ("1", "true", "tls"):
+    if tls in ("1", "true", "tls", "reality", "xtls"):
         data["tls"] = True
         sni = _g(vm, "sni") or host or ""
-        if sni:
+        if sni and isinstance(sni, str):
             data["sni"] = sni
         fp = _g(vm, "fp")
         if fp:
             data["fp"] = fp
         alpn = _g(vm, "alpn")
         if alpn:
-            data["alpn"] = alpn if isinstance(alpn, list) else [alpn]
+            if isinstance(alpn, str):
+                data["alpn"] = [a.strip() for a in alpn.split(",") if a.strip()]
+            elif isinstance(alpn, list):
+                data["alpn"] = [str(a) for a in alpn if str(a).strip()]
+        if str(_g(vm, "allowInsecure", "")).lower() in ("1", "true"):
+            data["allow_insecure"] = True
+        if tls == "reality":
+            data["reality"] = True
     return data
 
 
@@ -164,10 +190,14 @@ def parse_vmess(rest, fragment=""):
         if not host or not port:
             return None
         name = fragment or str(vm.get("ps") or "")
+        try:
+            alter_id = int(vm.get("aid") or 0)
+        except (TypeError, ValueError):
+            alter_id = 0
         data = {
             "uuid": str(vm.get("id") or ""),
             "security": str(vm.get("scy") or "auto") or "auto",
-            "alter_id": int(vm.get("aid") or 0),
+            "alter_id": alter_id,
         }
         data.update(_vmess_transport(str(vm.get("net") or "tcp").lower(), vm))
         return make_node("vmess", name, host, port, data)
@@ -181,8 +211,8 @@ def parse_vmess(rest, fragment=""):
     if not host or not port or not userinfo:
         return None
     data = {
-        "uuid": userinfo,
-        "security": "auto",
+        "uuid": helpers.unquote_text(userinfo),
+        "security": helpers.qs_get(qs, "scy") or helpers.qs_get(qs, "encryption") or "auto",
         "alter_id": 0,
     }
     data.update(_vmess_transport(helpers.qs_get(qs, "type", "tcp"), qs))
@@ -198,12 +228,12 @@ def parse_vless(rest, fragment=""):
     host, port = helpers.parse_host_port(hostport)
     if not host or not port or not userinfo:
         return None
-    data = {"uuid": userinfo}
+    data = {"uuid": helpers.unquote_text(userinfo)}
     flow = helpers.qs_get(qs, "flow")
     if flow:
         data["flow"] = flow
     data.update(_vmess_transport(helpers.qs_get(qs, "type", "tcp"), qs))
-    security = helpers.qs_get(qs, "security", "").lower()
+    security = (helpers.qs_get(qs, "security", "") or "").lower()
     if security in ("tls", "xtls", "reality"):
         data["tls"] = True
         if security == "reality":
@@ -219,9 +249,9 @@ def parse_vless(rest, fragment=""):
                 data[k] = v
         alpn = helpers.qs_get(qs, "alpn")
         if alpn:
-            data["alpn"] = alpn.split(",") if "," in alpn else [alpn]
-    insecure = helpers.qs_get(qs, "allowInsecure", "0")
-    if str(insecure) in ("1", "true"):
+            data["alpn"] = [a.strip() for a in alpn.split(",") if a.strip()] if isinstance(alpn, str) else alpn
+    insecure = helpers.qs_get(qs, "allowInsecure") or helpers.qs_get(qs, "insecure") or "0"
+    if str(insecure).lower() in ("1", "true"):
         data["allow_insecure"] = True
     return make_node("vless", fragment, host, port, data)
 
@@ -233,23 +263,23 @@ def parse_trojan(rest, fragment=""):
         hostport, _, q = hostport.partition("?")
         qs = urllib.parse.parse_qs(q)
     host, port = helpers.parse_host_port(hostport)
-    if not host or not port or userinfo is None:
+    if not host or not port or not userinfo:
         return None
-    data = {"password": userinfo}
+    data = {"password": helpers.unquote_text(userinfo)}
     data.update(_vmess_transport(helpers.qs_get(qs, "type", "tcp"), qs))
     if not data.get("sni"):
-        sni = helpers.qs_get(qs, "sni")
+        sni = helpers.qs_get(qs, "sni") or host
         if sni:
             data["sni"] = sni
-    insecure = helpers.qs_get(qs, "allowInsecure", "0")
-    if str(insecure) in ("1", "true"):
+    insecure = helpers.qs_get(qs, "allowInsecure") or helpers.qs_get(qs, "insecure") or "0"
+    if str(insecure).lower() in ("1", "true"):
         data["allow_insecure"] = True
     fp = helpers.qs_get(qs, "fp")
     if fp:
         data["fp"] = fp
     alpn = helpers.qs_get(qs, "alpn")
     if alpn:
-        data["alpn"] = alpn.split(",") if "," in alpn else [alpn]
+        data["alpn"] = [a.strip() for a in alpn.split(",") if a.strip()] if isinstance(alpn, str) else alpn
     return make_node("trojan", fragment, host, port, data)
 
 
@@ -262,16 +292,65 @@ def parse_hysteria2(rest, fragment=""):
     host, port = helpers.parse_host_port(hostport)
     if not host or not port:
         return None
-    data = {"password": userinfo or ""}
+    data = {"password": helpers.unquote_text(userinfo) or ""}
     sni = helpers.qs_get(qs, "sni") or host
     if sni:
         data["sni"] = sni
-    if helpers.qs_get(qs, "insecure", "0") in ("1", "true"):
+    if str(helpers.qs_get(qs, "insecure", "0")).lower() in ("1", "true"):
         data["insecure"] = True
     alpn = helpers.qs_get(qs, "alpn")
     if alpn:
-        data["alpn"] = alpn.split(",") if "," in alpn else [alpn]
+        data["alpn"] = [a.strip() for a in alpn.split(",") if a.strip()] if isinstance(alpn, str) else alpn
+    obfs = helpers.qs_get(qs, "obfs")
+    if obfs:
+        data["obfs"] = {"type": str(obfs)}
+        obfs_pwd = helpers.qs_get(qs, "obfs-password") or helpers.qs_get(qs, "obfs_password")
+        if obfs_pwd:
+            data["obfs"]["password"] = str(obfs_pwd)
+    for key in ("up", "down"):
+        val = helpers.qs_get(qs, key)
+        if val:
+            try:
+                data["%s_mbps" % key] = int(val)
+            except (TypeError, ValueError):
+                pass
     return make_node("hysteria2", fragment, host, port, data)
+
+
+def parse_hysteria(rest, fragment=""):
+    """Hysteria v1 链接（hysteria://host:port?auth=...&up=...&down=...）。"""
+    if "@" in rest:
+        userinfo, _, hostport = rest.rpartition("@")
+    else:
+        userinfo, hostport = "", rest
+    qs = {}
+    if "?" in hostport:
+        hostport, _, q = hostport.partition("?")
+        qs = urllib.parse.parse_qs(q)
+    host, port = helpers.parse_host_port(hostport, default_port=443)
+    if not host or not port:
+        return None
+    auth = helpers.qs_get(qs, "auth") or helpers.unquote_text(userinfo) or ""
+    data = {"auth": auth}
+    sni = helpers.qs_get(qs, "sni") or host
+    if sni:
+        data["sni"] = sni
+    obfs = helpers.qs_get(qs, "obfs")
+    if obfs:
+        data["obfs"] = str(obfs)
+    for key in ("up", "down"):
+        val = helpers.qs_get(qs, key)
+        if val:
+            try:
+                data["%s_mbps" % key] = int(val)
+            except (TypeError, ValueError):
+                pass
+    if str(helpers.qs_get(qs, "insecure", "0")).lower() in ("1", "true"):
+        data["insecure"] = True
+    alpn = helpers.qs_get(qs, "alpn")
+    if alpn:
+        data["alpn"] = [a.strip() for a in alpn.split(",") if a.strip()] if isinstance(alpn, str) else alpn
+    return make_node("hysteria", fragment, host, port, data)
 
 
 def parse_tuic(rest, fragment=""):
@@ -283,25 +362,28 @@ def parse_tuic(rest, fragment=""):
     host, port = helpers.parse_host_port(hostport)
     if not host or not port or not userinfo:
         return None
+    userinfo = helpers.unquote_text(userinfo)
     uuid = userinfo
     password = ""
     if ":" in userinfo:
         uuid, _, password = userinfo.partition(":")
     data = {"uuid": uuid, "password": password}
-    cc = helpers.qs_get(qs, "congestion_control", "bbr")
+    cc = helpers.qs_get(qs, "congestion_control") or helpers.qs_get(qs, "congestion-controller") or "bbr"
     if cc:
         data["congestion_control"] = cc
     alpn = helpers.qs_get(qs, "alpn")
     if alpn:
-        data["alpn"] = alpn.split(",") if "," in alpn else [alpn]
+        data["alpn"] = [a.strip() for a in alpn.split(",") if a.strip()] if isinstance(alpn, str) else alpn
     sni = helpers.qs_get(qs, "sni")
     if sni:
         data["sni"] = sni
-    udp = helpers.qs_get(qs, "udp_relay_mode")
+    udp = helpers.qs_get(qs, "udp_relay_mode") or helpers.qs_get(qs, "udp-relay-mode")
     if udp:
         data["udp_relay_mode"] = udp
-    if helpers.qs_get(qs, "allow_insecure", "0") in ("1", "true"):
+    if str(helpers.qs_get(qs, "allow_insecure", "0")).lower() in ("1", "true"):
         data["insecure"] = True
+    if str(helpers.qs_get(qs, "disable_sni", "0")).lower() in ("1", "true"):
+        data["disable_sni"] = True
     return make_node("tuic", fragment, host, port, data)
 
 
@@ -314,6 +396,7 @@ def parse_socks(rest, fragment=""):
     if not host or not port:
         return None
     data = {"version": "5"}
+    userinfo = helpers.unquote_text(userinfo) or ""
     if ":" in userinfo:
         u, _, p = userinfo.partition(":")
         data["username"] = u
@@ -330,7 +413,7 @@ _SCHEMES = {
     "vless": parse_vless,
     "trojan": parse_trojan,
     "hysteria2": parse_hysteria2,
-    "hysteria": parse_hysteria2,
+    "hysteria": parse_hysteria,
     "hy2": parse_hysteria2,
     "tuic": parse_tuic,
     "socks": parse_socks,

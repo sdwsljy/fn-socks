@@ -177,7 +177,9 @@ function renderStatus() {
     ? `核心运行中 · PID ${d.core.pid}`
     : (d.core && d.core.last_error ? "核心异常" : "核心未运行");
 
-  $("#ov-core").textContent = d.core && d.core.version ? d.core.version.split(" ")[0] : "—";
+  const verText = (d.core && d.core.version) || "";
+  const verMatch = verText.match(/(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)/);
+  $("#ov-core").textContent = verMatch ? verMatch[1] : (verText || "—");
   $("#ov-core-ver").textContent = d.core && d.core.binary ? d.core.binary.split(/[\\/]/).pop() : "未找到 sing-box 核心";
   $("#ov-port").textContent = d.socks.enabled ? d.socks.port : "—";
   $("#ov-socks-state").textContent = d.socks.enabled ? `监听 ${d.socks.listen}` : "未启用";
@@ -400,15 +402,17 @@ async function deleteNode(id) {
 
 /* ---------------- 代理配置（多条目） ---------------- */
 let proxyEditId = null;
+let proxyEditEnabled = true;
 
 async function loadProxies() {
   try {
     const d = await api("GET", "/api/config/proxies");
-    renderProxyList(d.proxies || []);
-    $("#proxy-status-text").textContent = d.proxies.length
-      ? `共 ${d.proxies.length} 条（启用 ${d.proxies.filter((p) => p.enabled).length} 条）`
+    const list = d.proxies || [];
+    renderProxyList(list);
+    $("#proxy-status-text").textContent = list.length
+      ? `共 ${list.length} 条（启用 ${list.filter((p) => p.enabled).length} 条）`
       : "尚未配置代理，点击「添加代理」开始";
-    updateExample(d.proxies || []);
+    updateExample(list);
   } catch (e) { toast(e.message, "error"); }
 }
 
@@ -449,6 +453,7 @@ function fillNodeSelect(selectedId) {
 
 function openProxyModal(title) {
   proxyEditId = null;
+  proxyEditEnabled = true;
   $("#proxy-modal-title").textContent = title;
   $("#pm-listen").value = "0.0.0.0";
   $("#pm-port").value = "";
@@ -469,6 +474,7 @@ async function editProxy(id) {
     const p = (d.proxies || []).find((x) => x.id === id);
     if (!p) return;
     proxyEditId = id;
+    proxyEditEnabled = !!p.enabled;
     $("#proxy-modal-title").textContent = "编辑代理";
     $("#pm-listen").value = p.listen;
     $("#pm-port").value = p.port;
@@ -485,7 +491,7 @@ async function saveProxy() {
     port: parseInt($("#pm-port").value || "0", 10),
     username: $("#pm-user").value.trim(),
     password: $("#pm-pass").value,
-    enabled: true,
+    enabled: proxyEditId ? proxyEditEnabled : true,
     node_id: $("#pm-node").value || "",
   };
   if (!(body.username || "").trim() && (body.password || "")) body.password = "";

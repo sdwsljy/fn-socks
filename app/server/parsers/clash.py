@@ -9,6 +9,7 @@ _TYPE_MAP = {
     "vmess": "vmess",
     "vless": "vless",
     "trojan": "trojan",
+    "hysteria": "hysteria",
     "hysteria2": "hysteria2",
     "tuic": "tuic",
     "socks5": "socks",
@@ -60,18 +61,41 @@ def _clash_grpc_opts(p, data):
 
 def _clash_transport(p, data):
     network = str(p.get("network") or "tcp").lower()
+    if network in ("h2", "http2"):
+        # sing-box 的 HTTP/2 传输类型名是 http；Clash 里可能写 h2。
+        network = "http"
     data["network"] = network
-    if network in ("ws", "http", "httpupgrade", "h2"):
+    if network == "ws":
         _clash_ws_opts(p, data)
-        if network == "h2":
-            _clash_h2_opts(p, data)
+    elif network == "http":
+        _clash_h2_opts(p, data)
+    elif network == "httpupgrade":
+        # 部分 Clash 内核把 httpupgrade 参数写在 ws-opts / httpupgrade-opts。
+        hu = p.get("httpupgrade-opts") or {}
+        if isinstance(hu, dict):
+            if hu.get("host"):
+                data["host"] = str(hu["host"])
+            if hu.get("path"):
+                data["path"] = str(hu["path"])
+        else:
+            _clash_ws_opts(p, data)
     elif network == "grpc":
         _clash_grpc_opts(p, data)
     elif network in ("kcp", "mkcp"):
-        data["head_type"] = str(p.get("kcp-opts", {}).get("header", {}).get("type", "none")) \
-            if isinstance(p.get("kcp-opts"), dict) else "none"
-    tls = p.get("tls")
-    if tls is True or str(tls).lower() in ("1", "true"):
+        kcp = p.get("kcp-opts")
+        if isinstance(kcp, dict):
+            header = kcp.get("header")
+            if isinstance(header, dict) and header.get("type"):
+                data["head_type"] = str(header["type"])
+            elif kcp.get("header"):
+                data["head_type"] = str(kcp["header"])
+            if kcp.get("seed"):
+                data["seed"] = str(kcp["seed"])
+
+    tls_raw = p.get("tls")
+    tls_on = tls_raw is True or str(tls_raw).lower() in ("1", "true", "tls", "reality", "xtls")
+    reality_opts = p.get("reality-opts")
+    if tls_on or isinstance(reality_opts, dict):
         data["tls"] = True
         servername = p.get("servername") or p.get("sni") or ""
         if servername:
@@ -82,15 +106,18 @@ def _clash_transport(p, data):
         alpn = p.get("alpn")
         if isinstance(alpn, list) and alpn:
             data["alpn"] = [str(x) for x in alpn]
-        reality = p.get("reality-opts") or {}
-        if isinstance(reality, dict):
-            pk = reality.get("public-key")
-            sid = reality.get("short-id")
+        if isinstance(reality_opts, dict):
+            pk = reality_opts.get("public-key")
+            sid = reality_opts.get("short-id")
             if pk:
                 data["reality"] = True
                 data["pbk"] = str(pk)
             if sid:
                 data["sid"] = str(sid)
+            if reality_opts.get("fingerprint"):
+                data["fp"] = str(reality_opts["fingerprint"])
+        if str(tls_raw).lower() == "reality":
+            data["reality"] = True
         if p.get("skip-cert-verify"):
             data["allow_insecure"] = True
 
@@ -116,18 +143,25 @@ def parse_clash_proxy(p):
         data.update({"method": str(p.get("cipher") or ""), "password": str(p.get("password") or "")})
         plugin = p.get("plugin")
         if plugin:
-            data["plugin"] = str(plugin)
+            plugin_name, _, inline_opts = str(plugin).partition(";")
+            data["plugin"] = plugin_name.strip()
+            if inline_opts.strip():
+                data["plugin_opts"] = inline_opts.strip()
         opts = p.get("plugin-opts")
         if opts and isinstance(opts, dict):
-            mode = opts.get("mode")
-            host = opts.get("host")
-            tls = opts.get("tls")
-            if mode:
-                data["plugin_opts"] = "mode=%s" % mode
-            if host:
-                data["plugin_opts"] = (data.get("plugin_opts", "") + ";host=%s" % host).strip(";")
-            if tls:
-                data["plugin_opts"] = (data.get("plugin_opts", "") + ";tls").strip(";")
+            parts = []
+            if opts.get("mode"):
+                parts.append("mode=%s" % opts["mode"])
+            if opts.get("host"):
+                parts.append("host=%s" % opts["host"])
+            if opts.get("path"):
+                parts.append("path=%s" % opts["path"])
+            if opts.get("tls"):
+                parts.append("tls")
+            if opts.get("mux"):
+                parts.append("mux=%s" % opts["mux"])
+            if parts:
+                data["plugin_opts"] = ";".join(parts)
     elif ptype == "ssr":
         data.update({
             "method": str(p.get("cipher") or ""),
@@ -155,6 +189,24 @@ def parse_clash_proxy(p):
     elif ptype == "trojan":
         data["password"] = str(p.get("password") or "")
         _clash_transport(p, data)
+    elif ptype == "hysteria":
+        data["auth"] = str(p.get("auth") or p.get("password") or "")
+        sni = p.get("sni") or server
+        data["sni"] = str(sni)
+        obfs = p.get("obfs")
+        if obfs:
+            data["obfs"] = str(obfs)
+        for key in ("up", "down"):
+            try:
+                if p.get(key) is not None:
+                    data["%s_mbps" % key] = int(p.get(key))
+            except (TypeError, ValueError):
+                pass
+        if p.get("skip-cert-verify"):
+            data["insecure"] = True
+        alpn = p.get("alpn")
+        if isinstance(alpn, list) and alpn:
+            data["alpn"] = [str(x) for x in alpn]
     elif ptype == "hysteria2":
         data["password"] = str(p.get("password") or "")
         sni = p.get("sni") or server
@@ -164,6 +216,12 @@ def parse_clash_proxy(p):
         alpn = p.get("alpn")
         if isinstance(alpn, list) and alpn:
             data["alpn"] = [str(x) for x in alpn]
+        obfs = p.get("obfs")
+        if obfs:
+            data["obfs"] = {"type": str(obfs)}
+            pwd = p.get("obfs-password") or p.get("obfs_password")
+            if pwd:
+                data["obfs"]["password"] = str(pwd)
     elif ptype == "tuic":
         data.update({
             "uuid": str(p.get("uuid") or ""),
@@ -180,6 +238,8 @@ def parse_clash_proxy(p):
             data["alpn"] = [str(x) for x in alpn]
         if p.get("skip-cert-verify"):
             data["insecure"] = True
+        if p.get("disable-sni"):
+            data["disable_sni"] = True
     elif ptype == "socks":
         data["version"] = "5"
         if p.get("username"):
@@ -206,7 +266,10 @@ def parse_clash(text):
         return None
     nodes = []
     for p in proxies:
-        node = parse_clash_proxy(p)
+        try:
+            node = parse_clash_proxy(p)
+        except (TypeError, ValueError, KeyError):
+            node = None
         if node:
             nodes.append(node)
     return nodes

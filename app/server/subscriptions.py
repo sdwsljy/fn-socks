@@ -56,6 +56,14 @@ def _is_safe_target(url):
         # is_private 对 0.0.0.0/8 / 100.64/10 等的限制因 Python 版本而异，额外显式拦截
         if ip == "0.0.0.0" or ip == "::":
             return False
+        try:
+            if ip_obj.version == 4 and ip_obj in ipaddress.ip_network("100.64.0.0/10"):
+                return False
+        except ValueError:
+            return False
+        # is_global 能覆盖 0.0.0.0/8、文档网段、保留段以及 IPv4-mapped IPv6 等边界情况。
+        if not ip_obj.is_global:
+            return False
     return True
 
 
@@ -76,11 +84,44 @@ def _mask_url(url):
     try:
         u = urllib.parse.urlsplit(url)
         netloc = u.hostname or ""
-        if u.port:
-            netloc = "%s:%d" % (netloc, u.port)
+        if not u.scheme or not netloc:
+            return "***"
+        try:
+            port = u.port
+        except ValueError:
+            port = None
+        if port:
+            netloc = "%s:%d" % (netloc, port)
         return "%s://%s/***" % (u.scheme, netloc)
     except Exception:
         return "***"
+
+
+def _header(headers, name):
+    """大小写不敏感的响应头读取，兼容测试中传入的普通 dict。"""
+    if not headers:
+        return None
+    for k, v in headers.items():
+        if str(k).lower() == name.lower():
+            return v
+    return None
+
+
+def _node_key(node):
+    try:
+        port = int(node.get("port") or 0)
+    except (TypeError, ValueError):
+        port = 0
+    return (node.get("type"), node.get("server"), port)
+
+
+def _node_identity(node):
+    """用于手动导入去重：同协议/同服务器端口/同凭据视为同一节点。"""
+    return _node_key(node) + (
+        node.get("uuid") or "",
+        node.get("password") or "",
+        node.get("username") or "",
+    )
 
 
 class SubscriptionManager(object):
@@ -95,18 +136,26 @@ class SubscriptionManager(object):
     # ---------------------------------------------------------- 自动更新调度
     def start_auto_updater(self):
         """启动后台扫描线程：周期性检查 interval_min 并触发更新。"""
-        if self._auto_thread is not None:
+        if self._auto_thread is not None and self._auto_thread.is_alive():
             return
+        self._stop_evt.clear()
         def _loop():
             while not self._stop_evt.is_set():
                 try:
                     subs = self.store.load_subs()
                     now = util.now_ts()
                     for s in subs:
-                        interval = int(s.get("interval_min") or 0)
+                        try:
+                            interval = int(s.get("interval_min") or 0)
+                        except (TypeError, ValueError):
+                            interval = 0
                         if interval <= 0:
                             continue
-                        last = int(s.get("last_update") or 0)
+                        # 失败重试也遵循 interval_min，避免每 60 秒轰炸故障机场。
+                        try:
+                            last = int(s.get("last_attempt") or s.get("last_update") or 0)
+                        except (TypeError, ValueError):
+                            last = 0
                         if last and (now - last) < interval * 60:
                             continue
                         try:
@@ -114,6 +163,7 @@ class SubscriptionManager(object):
                             self.update_sub(s["id"])
                         except Exception as e:
                             self.log.error("自动更新订阅[%s]失败: %s" % (s.get("remark"), e))
+                            self.update_sub_meta(s["id"], last_attempt=util.now_ts(), error=str(e))
                 except Exception as e:
                     self.log.error("自动更新扫描异常: %s" % e)
                 self._stop_evt.wait(AUTO_UPDATE_TICK)
@@ -129,7 +179,8 @@ class SubscriptionManager(object):
             self._auto_thread.join(timeout=2)
         except Exception:
             pass
-        self._auto_thread = None
+        if not self._auto_thread.is_alive():
+            self._auto_thread = None
 
     # ---------------------------------------------------------- 基础 CRUD
     def list_subs(self):
@@ -156,31 +207,50 @@ class SubscriptionManager(object):
             raise ValueError("订阅链接缺少主机名")
         return url
 
+    @staticmethod
+    def _validate_interval(interval_min):
+        try:
+            value = int(interval_min or 0)
+        except (TypeError, ValueError):
+            raise ValueError("更新间隔必须是整数分钟")
+        if value < 0:
+            raise ValueError("更新间隔不能为负数")
+        if value > 10080:
+            raise ValueError("更新间隔不能超过 7 天（10080 分钟）")
+        return value
+
     def add_sub(self, url, remark="", user_agent="", interval_min=0):
         url = self._validate_url(url)
-        subs = self.store.load_subs()
-        for s in subs:
-            if s.get("url") == url:
-                raise ValueError("该订阅链接已存在")
-        sub = {
-            "id": util.new_id(),
-            "url": url,
-            "remark": remark.strip() or self._remark_from_url(url),
-            "user_agent": user_agent.strip() or DEFAULT_UA,
-            "interval_min": int(interval_min or 0),
-            "last_update": 0,
-            "node_count": 0,
-            "format": "",
-            "info": {},
-            "error": None,
-        }
-        subs.append(sub)
-        self.store.save_subs(subs)
+        interval_min = self._validate_interval(interval_min)
+        with self.store.transaction():
+            subs = self.store.load_subs()
+            for s in subs:
+                if s.get("url") == url:
+                    raise ValueError("该订阅链接已存在")
+            remark = str(remark or "").strip()
+            user_agent = str(user_agent or "").strip()
+            sub = {
+                "id": util.new_id(),
+                "url": url,
+                "remark": remark or self._remark_from_url(url),
+                "user_agent": user_agent or DEFAULT_UA,
+                "interval_min": interval_min,
+                "last_update": 0,
+                "last_attempt": 0,
+                "node_count": 0,
+                "format": "",
+                "info": {},
+                "error": None,
+            }
+            subs.append(sub)
+            self.store.save_subs(subs)
         # 日志脱敏：URL 中常含机场 token
         self.log.info("添加订阅: %s (%s)" % (sub["remark"], _mask_url(url)))
         return sub
 
     def update_sub_meta(self, sub_id, **fields):
+        if "interval_min" in fields:
+            fields["interval_min"] = self._validate_interval(fields["interval_min"])
         with self.store.transaction():
             subs = self.store.load_subs()
             for s in subs:
@@ -194,19 +264,29 @@ class SubscriptionManager(object):
     def delete_sub(self, sub_id):
         with self.store.transaction():
             subs = self.store.load_subs()
+            found = any(s.get("id") == sub_id for s in subs)
             subs = [s for s in subs if s.get("id") != sub_id]
             self.store.save_subs(subs)
             nodes = self.store.load_nodes()
             removed_nodes = [n for n in nodes if n.get("sub_id") == sub_id]
+            removed_ids = {n.get("id") for n in removed_nodes if n.get("id")}
             nodes = [n for n in nodes if n.get("sub_id") != sub_id]
             self.store.save_nodes(nodes)
-            # 若当前选中节点属于该订阅，清空 active_node_id
             settings = self.store.load_settings()
-            if removed_nodes and settings.get("active_node_id") in [n.get("id") for n in removed_nodes]:
+            changed = False
+            # 清理所有指向被删节点的代理条目，避免重启后生成 fail-closed 的 direct 规则。
+            for proxy in settings.get("proxies") or []:
+                if removed_ids and proxy.get("node_id") in removed_ids:
+                    proxy["node_id"] = ""
+                    changed = True
+            if settings.get("active_node_id") in removed_ids:
                 settings["active_node_id"] = None
+                changed = True
+            if changed:
                 self.store.save_settings(settings)
-            self.log.info("删除订阅 %s 及其 %d 个节点" % (sub_id, len(removed_nodes)))
-            return True
+            if found:
+                self.log.info("删除订阅 %s 及其 %d 个节点" % (sub_id, len(removed_nodes)))
+            return found
 
     @staticmethod
     def _remark_from_url(url):
@@ -250,14 +330,14 @@ class SubscriptionManager(object):
     def parse_userinfo(headers):
         """解析 subscription-userinfo 等响应头。"""
         info = {}
-        raw = headers.get("Subscription-Userinfo") or headers.get("subscription-userinfo")
+        raw = _header(headers, "subscription-userinfo")
         if raw:
             for kv in raw.split(";"):
                 kv = kv.strip()
                 if "=" in kv:
                     k, v = kv.split("=", 1)
                     info[k.strip()] = v.strip()
-        title = headers.get("Profile-Title") or headers.get("profile-title")
+        title = _header(headers, "profile-title")
         if title:
             info["title"] = title
         return info
@@ -270,7 +350,8 @@ class SubscriptionManager(object):
                 raise ValueError("订阅不存在")
             body, headers = self.fetch(sub)
             nodes, fmt, parsed, failed = parsers.parse_subscription_text(body)
-            if not nodes and fmt != "empty":
+            # 空内容/解析失败时保留原有节点，避免机场临时返回错误页把本地节点清空。
+            if not nodes:
                 raise ValueError(
                     "未能从订阅中解析出任何节点（格式: %s, 失败 %d 条）" % (fmt, failed)
                 )
@@ -279,40 +360,68 @@ class SubscriptionManager(object):
             # 在 store 事务内完成节点替换 + 元数据回写
             with self.store.transaction():
                 all_nodes = self.store.load_nodes()
+                subs = self.store.load_subs()
+                current_sub = next((x for x in subs if x.get("id") == sub_id), None)
+                if current_sub is None:
+                    raise ValueError("订阅已被删除")
                 kept = [n for n in all_nodes if n.get("sub_id") != sub_id]
-                # 旧节点中带自定义名称的，按 (type, server, port) 迁移到新节点
-                custom_map = {}
-                for old in all_nodes:
-                    if old.get("sub_id") == sub_id and old.get("custom_name"):
-                        key = (old.get("type"), old.get("server"), int(old.get("port") or 0))
-                        custom_map[key] = old["custom_name"]
+                old_nodes = [n for n in all_nodes if n.get("sub_id") == sub_id]
+                # 以 (type, server, port) 为稳定身份；同键多节点按出现顺序复用，避免重复项共用一个 id。
+                old_by_key = {}
+                for old in old_nodes:
+                    old_by_key.setdefault(_node_key(old), []).append(old)
+                reused_ids = set()
                 for n in nodes:
-                    n["id"] = util.new_id()
+                    key = _node_key(n)
+                    old = None
+                    for candidate in old_by_key.get(key, []):
+                        if candidate.get("id") not in reused_ids:
+                            old = candidate
+                            break
+                    if old is not None:
+                        n["id"] = old["id"]
+                        reused_ids.add(old["id"])
+                        n["created_at"] = old.get("created_at") or now
+                        if old.get("custom_name"):
+                            n["custom_name"] = old["custom_name"]
+                    else:
+                        n["id"] = util.new_id()
+                        n["created_at"] = now
                     n["sub_id"] = sub_id
-                    n["group"] = sub.get("remark") or sub_id
-                    n["created_at"] = now
-                    key = (n.get("type"), n.get("server"), int(n.get("port") or 0))
-                    if key in custom_map:
-                        n["custom_name"] = custom_map[key]
+                    n["group"] = current_sub.get("remark") or sub_id
                 kept.extend(nodes)
                 self.store.save_nodes(kept)
-                # 若当前无选中节点且本次更新产生了节点，自动选择第一个
+
+                removed_ids = {n.get("id") for n in old_nodes if n.get("id") not in reused_ids}
+                valid_ids = {n.get("id") for n in nodes if n.get("id")}
                 settings = self.store.load_settings()
-                if not settings.get("active_node_id") and nodes:
+                changed = False
+                # 节点被删除/替换后，清空引用它的代理条目，避免配置生成时静默回退 direct。
+                for proxy in settings.get("proxies") or []:
+                    if proxy.get("node_id") in removed_ids:
+                        proxy["node_id"] = ""
+                        changed = True
+                active = settings.get("active_node_id")
+                if active in removed_ids or (active and active not in valid_ids):
+                    settings["active_node_id"] = nodes[0]["id"] if nodes else None
+                    changed = True
+                    if nodes:
+                        self.log.info("当前节点已失效，自动切换到: %s" % (
+                            nodes[0].get("custom_name") or nodes[0].get("name") or nodes[0].get("id")))
+                elif not active and nodes:
                     settings["active_node_id"] = nodes[0]["id"]
-                    self.store.save_settings(settings)
+                    changed = True
                     self.log.info("自动选择节点: %s" % (
                         nodes[0].get("custom_name") or nodes[0].get("name") or nodes[0].get("id")))
+                if changed:
+                    self.store.save_settings(settings)
                 # 元数据回写（同事务）
-                subs = self.store.load_subs()
-                for s in subs:
-                    if s.get("id") == sub_id:
-                        s["last_update"] = now
-                        s["node_count"] = len(nodes)
-                        s["format"] = fmt
-                        s["info"] = info
-                        s["error"] = None
-                        break
+                current_sub["last_update"] = now
+                current_sub["last_attempt"] = now
+                current_sub["node_count"] = len(nodes)
+                current_sub["format"] = fmt
+                current_sub["info"] = info
+                current_sub["error"] = None
                 self.store.save_subs(subs)
             self.log.info(
                 "更新订阅[%s] 完成: %d 个节点 (格式=%s, 失败=%d)"
@@ -329,7 +438,7 @@ class SubscriptionManager(object):
                 results.append({"id": s["id"], "remark": s.get("remark"), "ok": True, **r})
             except Exception as e:
                 self.log.error("更新订阅[%s]失败: %s" % (s.get("remark"), e))
-                self.update_sub_meta(s["id"], error=str(e))
+                self.update_sub_meta(s["id"], last_attempt=util.now_ts(), error=str(e))
                 results.append({"id": s["id"], "remark": s.get("remark"), "ok": False, "error": str(e)})
         return results
 
@@ -338,28 +447,36 @@ class SubscriptionManager(object):
         text = text or ""
         if not text.strip():
             raise ValueError("内容为空")
+        group = str(group or "手动导入").strip() or "手动导入"
         nodes = parsers.parse_links_text(text)
         if not nodes:
             raise ValueError("未识别出任何有效节点链接")
         with self.store.transaction():
             all_nodes = self.store.load_nodes()
             now = util.now_ts()
+            seen = {_node_identity(n) for n in all_nodes}
             added = 0
+            added_nodes = []
             for n in nodes:
+                key = _node_identity(n)
+                if key in seen:
+                    continue
+                seen.add(key)
                 n["id"] = util.new_id()
                 n["sub_id"] = "manual"
-                n["group"] = group.strip() or "手动导入"
+                n["group"] = group
                 n["created_at"] = now
                 all_nodes.append(n)
+                added_nodes.append(n)
                 added += 1
             self.store.save_nodes(all_nodes)
             # 若当前无选中节点且本次导入产生了节点，自动选择第一个
             settings = self.store.load_settings()
-            if not settings.get("active_node_id") and nodes:
-                settings["active_node_id"] = nodes[0]["id"]
+            if not settings.get("active_node_id") and added_nodes:
+                settings["active_node_id"] = added_nodes[0]["id"]
                 self.store.save_settings(settings)
                 self.log.info("自动选择节点: %s" % (
-                    nodes[0].get("custom_name") or nodes[0].get("name") or nodes[0].get("id")))
+                    added_nodes[0].get("custom_name") or added_nodes[0].get("name") or added_nodes[0].get("id")))
         self.log.info("手动导入 %d 个节点（组: %s）" % (added, group))
         return added
 
@@ -370,7 +487,14 @@ class SubscriptionManager(object):
             nodes = [n for n in nodes if n.get("id") != node_id]
             self.store.save_nodes(nodes)
             settings = self.store.load_settings()
+            changed = False
             if settings.get("active_node_id") == node_id:
                 settings["active_node_id"] = None
+                changed = True
+            for proxy in settings.get("proxies") or []:
+                if proxy.get("node_id") == node_id:
+                    proxy["node_id"] = ""
+                    changed = True
+            if changed:
                 self.store.save_settings(settings)
         return before != len(nodes)

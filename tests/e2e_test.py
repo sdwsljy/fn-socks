@@ -205,6 +205,8 @@ def main():
         # 本地 e2e：允许抓取本地订阅（关闭 SSRF 内网黑名单）+ 关闭 Web 鉴权
         env = dict(os.environ)
         env["FN_SOCKS_ALLOW_LOCAL_SUBSCRIPTION"] = "1"
+        # e2e 使用临时数据目录，显式允许关闭鉴权（生产环境需保留 token 鉴权）。
+        env["FN_SOCKS_ALLOW_NO_AUTH"] = "1"
         p2 = subprocess.Popen(
             [sys.executable, MAIN_PY,
              "--host", "127.0.0.1", "--port", str(APP_PORT),
@@ -274,6 +276,11 @@ def main():
         r = api("GET", "/api/status")
         check("状态接口核心信息", (r.get("core") or {}).get("running") is True, json.dumps(r, ensure_ascii=False))
     finally:
+        # 先让应用正常停止核心，避免 Windows 上 terminate 后端后 sing-box 子进程残留。
+        try:
+            api("POST", "/api/core/stop")
+        except Exception:
+            pass
         for srv in servers:
             try:
                 srv.shutdown()

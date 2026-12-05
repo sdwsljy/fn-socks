@@ -14,11 +14,24 @@ ensure_dirs() {
   mkdir -p "$DATA_DIR/logs"
 }
 
+# 校验 pid 确实属于目标进程，避免 pid 复用后误杀无关进程。
+pid_matches() {
+  PID_TO_CHECK="$1"
+  PATTERN="$2"
+  [ -n "$PID_TO_CHECK" ] || return 1
+  [ -r "/proc/$PID_TO_CHECK/cmdline" ] || return 1
+  CMDLINE="$(tr '\0' ' ' < "/proc/$PID_TO_CHECK/cmdline" 2>/dev/null)" || return 1
+  case "$CMDLINE" in
+    *"$PATTERN"*) return 0 ;;
+  esac
+  return 1
+}
+
 start() {
   ensure_dirs
   if [ -f "$PID_FILE" ]; then
     PID="$(cat "$PID_FILE" 2>/dev/null)"
-    if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+    if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null && pid_matches "$PID" "$SERVER_DIR/main.py"; then
       exit 0
     fi
     rm -f "$PID_FILE"
@@ -34,10 +47,9 @@ start() {
     --www-dir "$WWW_DIR" \
     --core-path "$TRIM_APPDEST/bin/sing-box" \
     --log-level info \
-    --no-auto-token \
     >> "$DATA_DIR/logs/app.log" 2>&1 &
   echo $! > "$PID_FILE"
-  # 健康探测：最多等候 8s，期间轮询 /api/status（带 Authorization 头）以确认存活
+  # 健康探测：最多等候 8s；启用鉴权时 /api/status 返回 401 也说明 Web 已就绪。
   PID="$(cat "$PID_FILE" 2>/dev/null)"
   HEALTH_OK=0
   for i in $(seq 1 16); do
@@ -64,9 +76,12 @@ start() {
 stop() {
   if [ -f "$PID_FILE" ]; then
     PID="$(cat "$PID_FILE" 2>/dev/null)"
-    if [ -n "$PID" ]; then
+    if [ -n "$PID" ] && pid_matches "$PID" "$SERVER_DIR/main.py"; then
       kill "$PID" 2>/dev/null
-      sleep 1
+      for i in $(seq 1 10); do
+        kill -0 "$PID" 2>/dev/null || break
+        sleep 0.5
+      done
       kill -9 "$PID" 2>/dev/null
     fi
     rm -f "$PID_FILE"
@@ -75,9 +90,12 @@ stop() {
   SB_PID_FILE="$DATA_DIR/core/core.pid"
   if [ -f "$SB_PID_FILE" ]; then
     SB_PID="$(cat "$SB_PID_FILE" 2>/dev/null)"
-    if [ -n "$SB_PID" ]; then
+    if [ -n "$SB_PID" ] && pid_matches "$SB_PID" "$TRIM_APPDEST/bin/sing-box"; then
       kill "$SB_PID" 2>/dev/null
-      sleep 1
+      for i in $(seq 1 6); do
+        kill -0 "$SB_PID" 2>/dev/null || break
+        sleep 0.5
+      done
       kill -9 "$SB_PID" 2>/dev/null
     fi
     rm -f "$SB_PID_FILE" 2>/dev/null
@@ -88,7 +106,7 @@ stop() {
 status() {
   if [ -f "$PID_FILE" ]; then
     PID="$(cat "$PID_FILE" 2>/dev/null)"
-    if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+    if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null && pid_matches "$PID" "$SERVER_DIR/main.py"; then
       exit 0
     fi
     rm -f "$PID_FILE"

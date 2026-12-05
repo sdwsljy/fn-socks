@@ -11,17 +11,25 @@ except ImportError:  # pragma: no cover
 
 
 def b64decode_any(text):
+    """解码 Base64，兼容标准 / URL-safe 字母表与缺失的 padding。
+
+    注意：不能把 `validate=True` 直接传给 `base64.urlsafe_b64decode`——
+    该包装函数只接受一个参数。这里先统一成标准字母表再交给 b64decode。
+    """
     if not text:
         return None
-    s = text.strip()
-    s = "".join(s.split())
-    if len(s) % 4 != 0:
-        s += "=" * (4 - len(s) % 4)
-    for variant in (base64.b64decode, base64.urlsafe_b64decode):
+    s = "".join(str(text).split()).rstrip("=")
+    if not s or len(s) % 4 == 1:
+        return None
+    padded = s + "=" * ((4 - len(s) % 4) % 4)
+    # 标准字母表 + URL-safe 字母表（'-'/'_' 转成 '+'/'/'）
+    for variant in (padded, padded.replace("-", "+").replace("_", "/")):
         try:
-            return variant(s, validate=True)
+            data = base64.b64decode(variant, validate=True)
         except (binascii.Error, ValueError, TypeError):
             continue
+        if data:
+            return data
     return None
 
 
@@ -105,6 +113,42 @@ def qs_get(params, key, default=None):
     if isinstance(v, list):
         v = v[0] if v else default
     return v
+
+
+def qs_get_ci(params, key, default=None):
+    """大小写不敏感的查询参数读取（不同客户端对 sni/SNI 等写法不一致）。"""
+    if not params:
+        return default
+    lk = str(key).lower()
+    for k, v in params.items():
+        if str(k).lower() == lk:
+            if isinstance(v, list):
+                return v[0] if v else default
+            return v
+    return default
+
+
+def unquote_text(text):
+    """URL 解码；输入非法百分号编码时保持原样，避免解析器整体失败。"""
+    if text is None:
+        return None
+    try:
+        return _unquote(str(text))
+    except (ValueError, TypeError):
+        return str(text)
+
+
+def split_plugin(value):
+    """把 `v2ray-plugin;tls;host=x` 拆成 (插件名, 插件参数)。
+
+    sing-box 的 shadowsocks outbound 分别使用 `plugin` 与 `plugin_opts`，
+    若把整串塞进 `plugin` 会导致核心启动失败。
+    """
+    raw = str(value or "").strip()
+    if not raw:
+        return "", ""
+    name, _, opts = raw.partition(";")
+    return name.strip(), opts.strip()
 
 
 def strip_scheme(link):

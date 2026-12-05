@@ -36,16 +36,24 @@ class Request(object):
         self._handler = handler
 
     def read_json(self, max_bytes=2 * 1024 * 1024):
-        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except (TypeError, ValueError):
+            raise HTTPError(400, "Content-Length 无效")
+        if length < 0:
+            raise HTTPError(400, "Content-Length 无效")
         if length > max_bytes:
             raise HTTPError(413, "请求体过大")
         if length <= 0:
             return {}
         raw = self._handler.rfile.read(length)
         try:
-            return json.loads(raw.decode("utf-8"))
+            data = json.loads(raw.decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
             raise HTTPError(400, "请求体不是合法 JSON")
+        if not isinstance(data, dict):
+            raise HTTPError(400, "JSON 请求体必须是对象")
+        return data
 
     def get_param(self, key, default=None):
         v = self.query.get(key)
@@ -58,7 +66,7 @@ class Request(object):
 
 
 class Response(object):
-    def __init__(self, body=b"", status=200, content_type="application/json"):
+    def __init__(self, body=b"", status=200, content_type="application/json; charset=utf-8"):
         if isinstance(body, str):
             body = body.encode("utf-8")
         self.body = body
@@ -72,6 +80,37 @@ class Response(object):
 
 # 安全的方法不需要 CSRF 校验
 SAFE_HTTP_METHODS = ("GET", "HEAD", "OPTIONS")
+
+
+def _json(obj):
+    return json.dumps(obj, ensure_ascii=False)
+
+
+def _host_port(value):
+    """解析 Host 头或 URL，返回 (hostname, port)；兼容 IPv6 字面量。"""
+    try:
+        parsed = urllib.parse.urlsplit(value if "://" in value else "//" + value)
+        return (parsed.hostname or "").lower(), parsed.port
+    except ValueError:
+        return "", None
+
+
+def _same_origin(url, host_header):
+    """判断 Origin/Referer 与请求 Host 是否同源（含端口与 IPv6）。"""
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        if parsed.scheme not in ("http", "https"):
+            return False
+        uhost, uport = (parsed.hostname or "").lower(), parsed.port
+        hhost, hport = _host_port(host_header or "")
+        if not uhost or not hhost or uhost != hhost:
+            return False
+        if hport is not None:
+            return uport == hport
+        # Host 未带端口（常见于反代）：允许 http:80 / https:443 / 未显式端口。
+        return uport in (None, 80, 443)
+    except ValueError:
+        return False
 
 
 class App(object):
@@ -127,40 +166,13 @@ class App(object):
         # 带 Authorization 头视为可信（API client / scripted client）
         if req.header("Authorization"):
             return True
-        # 同源请求：Origin 为空（非浏览器）或与 Host 匹配
         if origin:
-            # origin 形如 https://host:port
-            try:
-                o = urllib.parse.urlsplit(origin)
-                ohost = o.hostname or ""
-                oport = str(o.port or "")
-                # 端口可能为空→默认；host 可能含 port
-                if ":" in host:
-                    hh, _, hp = host.partition(":")
-                    if (ohost == hh) and (oport == hp or (oport == "" and hp in ("", "80", "443"))):
-                        return True
-                else:
-                    if ohost == host:
-                        return True
-                if self.allow_origin and origin == self.allow_origin:
-                    return True
-                return False
-            except Exception:
-                return False
-        # 没 Origin，看 Referer 同源
+            if _same_origin(origin, host):
+                return True
+            return bool(self.allow_origin and origin == self.allow_origin)
+        # 没 Origin，看 Referer 是否同源
         if referer:
-            try:
-                r = urllib.parse.urlsplit(referer)
-                rhost = r.hostname or ""
-                if ":" in host:
-                    hh, _, _ = host.partition(":")
-                    if rhost == hh:
-                        return True
-                elif rhost == host:
-                    return True
-                return False
-            except Exception:
-                return False
+            return _same_origin(referer, host)
         # 非 GET 但没有 Origin/Referer/Authorization：可能是非浏览器 API 调用（curl 等）
         # 这类无法伪装浏览器 Cookie，CSRF 风险低，放行
         return True
@@ -172,12 +184,12 @@ class App(object):
             # （登录需要提交 token 校验；status 仅返回是否需要令牌，均不泄露敏感信息）
             if req.path not in ("/api/auth/login", "/api/auth/status") and not self._check_auth(req):
                 return self._send(handler, Response(
-                    json.dumps({"error": "未授权，请检查访问令牌"}),
+                    _json({"error": "未授权，请检查访问令牌"}),
                     status=401,
                 ))
             if not self._check_csrf(req):
                 return self._send(handler, Response(
-                    json.dumps({"error": "CSRF 校验失败：跨域请求被拒绝"}),
+                    _json({"error": "CSRF 校验失败：跨域请求被拒绝"}),
                     status=403,
                 ))
 
@@ -194,18 +206,18 @@ class App(object):
                     if isinstance(result, Response):
                         return self._send(handler, result)
                     return self._send(handler, Response(
-                        json.dumps(result, ensure_ascii=False),
+                        _json(result),
                         status=200,
                     ))
             if self.static_dir and req.path.startswith(self.static_prefix):
                 return self._serve_file(handler, req)
             return self._send(handler, Response(
-                json.dumps({"error": "Not Found"}),
+                _json({"error": "Not Found"}),
                 status=404,
             ))
         except HTTPError as e:
             return self._send(handler, Response(
-                json.dumps({"error": e.message}),
+                _json({"error": e.message}),
                 status=e.code,
             ))
         except Exception as e:
@@ -215,24 +227,24 @@ class App(object):
             else:
                 sys.stderr.write("处理 %s %s 出错: %s\n" % (req.method, req.path, e))
             return self._send(handler, Response(
-                json.dumps({"error": "服务器内部错误"}),
+                _json({"error": "服务器内部错误"}),
                 status=500,
             ))
 
     def _serve_file(self, handler, req):
-        rel = req.path[len(self.static_prefix):].lstrip("/")
+        rel = urllib.parse.unquote(req.path[len(self.static_prefix):]).lstrip("/")
         if not rel:
             rel = "index.html"
         full = os.path.realpath(os.path.join(self.static_dir, rel))
         base = os.path.realpath(self.static_dir)
-        if not (full == base or full.startswith(base + os.sep)):
+        if not (full == base or os.path.normcase(full).startswith(os.path.normcase(base) + os.sep)):
             return self._send(handler, Response(
-                json.dumps({"error": "Forbidden"}), status=403))
+                _json({"error": "Forbidden"}), status=403))
         if os.path.isdir(full):
             full = os.path.join(full, "index.html")
         if not os.path.isfile(full):
             return self._send(handler, Response(
-                json.dumps({"error": "Not Found"}), status=404))
+                _json({"error": "Not Found"}), status=404))
         ctype, _ = mimetypes.guess_type(full)
         if ctype is None:
             ctype = "application/octet-stream"
@@ -243,7 +255,7 @@ class App(object):
                 body = f.read()
         except OSError:
             return self._send(handler, Response(
-                json.dumps({"error": "读取失败"}), status=500))
+                _json({"error": "读取失败"}), status=500))
         return self._send(handler, Response(body, status=200, content_type=ctype))
 
     def _send(self, handler, resp):
@@ -251,6 +263,8 @@ class App(object):
         handler.send_header("Content-Type", resp.content_type)
         handler.send_header("Content-Length", str(len(resp.body)))
         handler.send_header("Cache-Control", "no-store")
+        handler.send_header("X-Content-Type-Options", "nosniff")
+        handler.send_header("Referrer-Policy", "same-origin")
         # 默认同源策略：不发送 CORS 头浏览器即拒绝跨域读取，避免 CSRF 加回显
         if self.allow_origin:
             handler.send_header("Access-Control-Allow-Origin", self.allow_origin)

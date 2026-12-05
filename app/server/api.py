@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """REST API 定义：订阅 / 节点 / SOCKS 配置 / 核心管理 / 日志。"""
+import json
 import socket
 import threading
 import urllib.parse
@@ -7,7 +8,7 @@ import urllib.parse
 from . import util
 from .core.manager import is_binary_path_allowed
 from .logger import get_logger, tail_log
-from .web import HTTPError
+from .web import HTTPError, Response
 
 
 class AppContext(object):
@@ -28,8 +29,18 @@ def _ok(**kw):
     return data
 
 
+def _port_int(value, default=1080):
+    try:
+        return int(value or default)
+    except (TypeError, ValueError):
+        return default
+
+
 def _err(message, code=400):
-    return {"ok": False, "error": message}
+    return Response(
+        json.dumps({"ok": False, "error": message}, ensure_ascii=False),
+        status=code,
+    )
 
 
 def resolve_active_node(store, settings, proxies, nodes, log=None):
@@ -72,13 +83,16 @@ def register_routes(app, ctx):
     def auth_login(req):
         # 免鉴权：提交 token 进行校验，常量时间比较防时序侧信道
         import hmac
+        import time
         body = req.read_json()
         token = str((body or {}).get("token") or "").strip()
         if not ctx.auth_token:
             return {"ok": True, "valid": True}  # 未启用鉴权，一律放行
-        if token and hmac.compare_digest(token, ctx.auth_token):
+        if len(token) <= 512 and token and hmac.compare_digest(token, ctx.auth_token):
             return {"ok": True, "valid": True}
-        return {"ok": False, "error": "访问令牌不正确"}
+        # 轻微延迟，降低在线暴力枚举速度（token 本身为高熵随机值）。
+        time.sleep(0.3)
+        return _err("访问令牌不正确", 401)
 
     # ---------------------------------------------------------------- 状态
     @app.route("GET", r"/api/status")
@@ -102,7 +116,7 @@ def register_routes(app, ctx):
             "socks": {
                 "enabled": bool(enabled_list),
                 "listen": first.get("listen") or "0.0.0.0",
-                "port": int(first.get("port") or 1080),
+                "port": _port_int(first.get("port")),
                 "username": first.get("username") or "",
                 "has_password": bool(first.get("password")),
                 "udp": bool(first.get("udp")),
@@ -112,7 +126,7 @@ def register_routes(app, ctx):
                 "id": p.get("id"),
                 "enabled": bool(p.get("enabled")),
                 "listen": p.get("listen") or "0.0.0.0",
-                "port": int(p.get("port") or 1080),
+                "port": _port_int(p.get("port")),
                 "username": p.get("username") or "",
                 "has_password": bool(p.get("password")),
                 "udp": bool(p.get("udp")),
@@ -140,9 +154,9 @@ def register_routes(app, ctx):
                 url=str(body.get("url") or ""),
                 remark=str(body.get("remark") or ""),
                 user_agent=str(body.get("user_agent") or ""),
-                interval_min=int(body.get("interval_min") or 0),
+                interval_min=body.get("interval_min") or 0,
             )
-        except ValueError as e:
+        except (TypeError, ValueError) as e:
             return _err(str(e))
         return _ok(subscription=sub)
 
@@ -161,15 +175,21 @@ def register_routes(app, ctx):
                 return _err("订阅链接格式无效")
             if (u.scheme or "").lower() not in ("http", "https"):
                 return _err("订阅链接必须以 http:// 或 https:// 开头")
+            if not (u.hostname or ""):
+                return _err("订阅链接缺少主机名")
             fields["url"] = url
-        sub = ctx.subs.update_sub_meta(sub_id, **fields)
+        try:
+            sub = ctx.subs.update_sub_meta(sub_id, **fields)
+        except (TypeError, ValueError) as e:
+            return _err(str(e))
         if not sub:
             return _err("订阅不存在", 404)
         return _ok(subscription=sub)
 
     @app.route("DELETE", r"/api/subscriptions/([^/]+)")
     def delete_sub(req, sub_id):
-        ctx.subs.delete_sub(sub_id)
+        if not ctx.subs.delete_sub(sub_id):
+            return _err("订阅不存在", 404)
         return _ok()
 
     @app.route("POST", r"/api/subscriptions/([^/]+)/update")
@@ -266,18 +286,18 @@ def register_routes(app, ctx):
     def test_node(req, node_id):
         with ctx.store.transaction():
             nodes = ctx.store.load_nodes()
-            node = None
-            for n in nodes:
-                if n.get("id") == node_id:
-                    node = n
-                    break
+            node = next((n for n in nodes if n.get("id") == node_id), None)
             if not node:
                 return _err("节点不存在", 404)
-            latency = _tcp_ping(node.get("server"), int(node.get("port") or 0))
-            for n in nodes:
-                if n.get("id") == node_id:
-                    n["latency"] = latency
-                    break
+            host, port = node.get("server"), node.get("port")
+        # 网络探测放在锁外，避免一个慢节点阻塞全部 API。
+        latency = _tcp_ping(host, _port_int(port, 0))
+        with ctx.store.transaction():
+            nodes = ctx.store.load_nodes()
+            target = next((n for n in nodes if n.get("id") == node_id), None)
+            if target is None:
+                return _err("节点不存在", 404)
+            target["latency"] = latency
             ctx.store.save_nodes(nodes)
         return _ok(latency=latency)
 
@@ -289,29 +309,53 @@ def register_routes(app, ctx):
             "id": p.get("id"),
             "enabled": bool(p.get("enabled")),
             "listen": p.get("listen") or "0.0.0.0",
-            "port": int(p.get("port") or 1080),
+            "port": _port_int(p.get("port")),
             "username": p.get("username") or "",
             "has_password": bool(p.get("password")),
             "udp": bool(p.get("udp")),
             "node_id": p.get("node_id") or "",
         }
         if nodes is not None:
-            out["node_name"] = next((n.get("name") for n in nodes if n.get("id") == p.get("node_id")), None)
+            out["node_name"] = next(
+                (n.get("custom_name") or n.get("name") for n in nodes if n.get("id") == p.get("node_id")),
+                None,
+            )
         return out
 
     def _validate_proxy(proxies, body, exclude_id=None):
         listen = str(body.get("listen") or "0.0.0.0")
         if listen not in LISTEN_ALLOW:
             return None, "监听地址不合法，可选 0.0.0.0 / 127.0.0.1 / :: / ::1"
-        port = int(body.get("port") or 0)
+        try:
+            port = int(body.get("port") or 0)
+        except (TypeError, ValueError):
+            return None, "端口必须是数字"
         if not util.is_valid_port(port):
             return None, "端口必须在 1-65535 之间"
         for p in proxies:
             if p.get("id") == exclude_id:
                 continue
-            if int(p.get("port") or 0) == port:
+            try:
+                other_port = int(p.get("port") or 0)
+            except (TypeError, ValueError):
+                other_port = 0
+            if other_port == port:
                 return None, "端口 %d 已被其他代理条目占用" % port
         return (listen, port), None
+
+    def _validate_auth(username, password):
+        username = str(username or "")
+        password = str(password or "")
+        if bool(username) != bool(password):
+            return "认证用户名和密码必须同时设置（或同时留空）"
+        if len(username) > 128 or len(password) > 256:
+            return "用户名或密码过长"
+        return None
+
+    def _node_id_exists(nodes, node_id):
+        if not node_id:
+            return True
+        return any(n.get("id") == node_id for n in nodes)
 
     @app.route("GET", r"/api/config/proxies")
     def get_proxies(req):
@@ -331,20 +375,28 @@ def register_routes(app, ctx):
             if err:
                 return _err(err)
             listen, port = v
+            username = str(body.get("username") or "")
+            password = str(body.get("password") or "")
+            err = _validate_auth(username, password)
+            if err:
+                return _err(err)
+            node_id = body.get("node_id") or ""
+            nodes = ctx.store.load_nodes()
+            if not _node_id_exists(nodes, node_id):
+                return _err("节点不存在", 404)
             proxy = {
                 "id": "proxy-%s" % util.gen_id(),
                 "enabled": bool(body.get("enabled", True)),
                 "listen": listen,
                 "port": port,
-                "username": str(body.get("username") or ""),
-                "password": str(body.get("password") or ""),
+                "username": username,
+                "password": password,
                 "udp": bool(body.get("udp")),
-                "node_id": body.get("node_id") or "",
+                "node_id": node_id,
             }
             proxies.append(proxy)
             settings["proxies"] = proxies
             ctx.store.save_settings(settings)
-            nodes = ctx.store.load_nodes()
         return _ok(proxy=_proxy_out(proxy, nodes))
 
     @app.route("PUT", r"/api/config/proxies/([^/]+)")
@@ -360,6 +412,13 @@ def register_routes(app, ctx):
                     break
             if not target:
                 return _err("代理条目不存在", 404)
+            # 编辑时密码框留空表示“保持原密码”，但用户名被修改时必须重新输入密码。
+            if "password" in body and not body.get("password"):
+                old_user = str(target.get("username") or "").strip()
+                new_user = str(body.get("username", old_user) or "").strip()
+                if new_user == old_user and target.get("password"):
+                    body = dict(body)
+                    body["password"] = target["password"]
             probe = {
                 "listen": body.get("listen", target.get("listen") or "0.0.0.0"),
                 "port": body.get("port", target.get("port") or 0),
@@ -377,12 +436,22 @@ def register_routes(app, ctx):
             if "password" in body:
                 if body["password"]:
                     target["password"] = str(body["password"])
-                elif body.get("username") == "":
+                elif not target.get("username"):
                     target["password"] = ""
+            # 清空用户名时同步清空密码，避免留下无法使用的半套凭据。
+            if "username" in body and not target.get("username"):
+                target["password"] = ""
+            err = _validate_auth(target.get("username"), target.get("password"))
+            if err:
+                return _err(err)
             if "udp" in body:
                 target["udp"] = bool(body["udp"])
             if "node_id" in body:
-                target["node_id"] = body["node_id"] or ""
+                node_id = body["node_id"] or ""
+                nodes = ctx.store.load_nodes()
+                if not _node_id_exists(nodes, node_id):
+                    return _err("节点不存在", 404)
+                target["node_id"] = node_id
             ctx.store.save_settings(settings)
             nodes = ctx.store.load_nodes()
         return _ok(proxy=_proxy_out(target, nodes))
@@ -426,7 +495,7 @@ def register_routes(app, ctx):
         return _ok(socks={
             "enabled": bool(first.get("enabled")),
             "listen": first.get("listen") or "0.0.0.0",
-            "port": int(first.get("port") or 1080),
+            "port": _port_int(first.get("port")),
             "username": first.get("username") or "",
             "has_password": bool(first.get("password")),
             "udp": bool(first.get("udp")),
@@ -466,10 +535,19 @@ def register_routes(app, ctx):
                 target["username"] = str(body["username"] or "")
             if "password" in body:
                 target["password"] = str(body["password"] or "")
+            if "username" in body and not target.get("username"):
+                target["password"] = ""
+            err = _validate_auth(target.get("username"), target.get("password"))
+            if err:
+                return _err(err)
             if "udp" in body:
                 target["udp"] = bool(body["udp"])
             if "node_id" in body:
-                settings["active_node_id"] = body["node_id"] or None
+                node_id = body["node_id"] or ""
+                nodes = ctx.store.load_nodes()
+                if not _node_id_exists(nodes, node_id):
+                    return _err("节点不存在", 404)
+                settings["active_node_id"] = node_id or None
             ctx.store.save_settings(settings)
         return _ok(socks=_proxy_out(target))
 
@@ -499,8 +577,8 @@ def register_routes(app, ctx):
 
     @app.route("POST", r"/api/core/stop")
     def core_stop(req):
-        ctx.core.stop()
-        return _ok(message="已停止")
+        ok, msg = ctx.core.stop()
+        return _ok(success=ok, message=msg or ("已停止" if ok else "停止失败"))
 
     @app.route("POST", r"/api/core/restart")
     def core_restart(req):

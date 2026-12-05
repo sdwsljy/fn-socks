@@ -5,6 +5,7 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -107,6 +108,7 @@ class CoreManager(object):
             self.log.warn("拒绝设置核心路径，超出白名单: %s" % path)
             return False
         self.core_binary = path or ""
+        self._version = None
         return True
 
     @property
@@ -118,7 +120,7 @@ class CoreManager(object):
         if pid:
             if self._proc and self._proc.pid == pid and self._proc.poll() is None:
                 return True
-            if self._pid_alive(pid):
+            if self._pid_alive(pid) and self._pid_is_core(pid):
                 return True
         self._clear_pid()
         if self._proc is not None and self._proc.poll() is None:
@@ -168,6 +170,46 @@ class CoreManager(object):
         except OSError:
             return False
 
+    def _pid_is_core(self, pid):
+        """确认 pid 确实是 sing-box，避免 pid 复用/陈旧文件导致误杀其他进程。"""
+        if not pid or pid <= 0:
+            return False
+        if sys.platform == "win32":
+            try:
+                import ctypes
+                from ctypes import wintypes
+                PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+                kernel32 = ctypes.windll.kernel32
+                h = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)
+                if not h:
+                    return False
+                try:
+                    buf = ctypes.create_unicode_buffer(1024)
+                    size = wintypes.DWORD(len(buf))
+                    if not kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+                        return False
+                    name = os.path.basename(buf.value).lower()
+                    return name in ("sing-box.exe", "sing-box")
+                finally:
+                    kernel32.CloseHandle(h)
+            except (OSError, AttributeError):
+                return False
+        proc_cmdline = "/proc/%d/cmdline" % pid
+        if os.path.isfile(proc_cmdline):
+            try:
+                with open(proc_cmdline, "rb") as f:
+                    args = [a.decode("utf-8", "replace") for a in f.read().split(b"\0") if a]
+            except OSError:
+                return False
+            if not args:
+                return False
+            if not os.path.basename(args[0]).startswith("sing-box"):
+                return False
+            # 必须同时匹配 run 与本程序写出的配置路径，避免误认领其他 sing-box 实例。
+            return "run" in args and self.config_file in args
+        # 非 Linux 的 Unix 无法可靠读取命令行；保守地不认领该 pid。
+        return False
+
     def version(self):
         if self._version:
             return self._version
@@ -196,6 +238,37 @@ class CoreManager(object):
         os.replace(tmp, self.config_file)
         return self.config_file
 
+    def _check_file(self, path):
+        binary = self.binary
+        if not binary:
+            return False, "未找到 sing-box 可执行文件"
+        try:
+            proc = subprocess.run(
+                [binary, "check", "-c", path],
+                capture_output=True, timeout=20, text=True,
+            )
+        except (OSError, subprocess.SubprocessError) as e:
+            return False, "执行 sing-box check 失败: %s" % e
+        if proc.returncode != 0:
+            detail = ((proc.stderr or "") + (proc.stdout or "")).strip()
+            detail = detail.splitlines()[-1] if detail else "未知错误"
+            return False, "配置校验失败: %s" % detail
+        return True, ""
+
+    def validate_config(self, cfg):
+        """先写临时文件并执行 `sing-box check`，避免用坏配置覆盖现有可用配置。"""
+        util.ensure_dir(os.path.dirname(self.config_file))
+        fd, tmp = tempfile.mkstemp(prefix=".check-", suffix=".json", dir=os.path.dirname(self.config_file))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(config_gen.config_to_json(cfg))
+            return self._check_file(tmp)
+        finally:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
     def apply(self, proxies_cfg, active_node, nodes=None):
         binary = self.binary
         if not binary:
@@ -204,9 +277,26 @@ class CoreManager(object):
         # 统一入口：proxies_cfg 始终规整为 list；不再隐式 enabled=True
         if isinstance(proxies_cfg, dict):
             proxies_cfg = [proxies_cfg]
-        cfg = self.generate_config(proxies_cfg, active_node, nodes)
-        self.write_config(cfg)
-        self.stop(wait=True)
+        try:
+            cfg = self.generate_config(proxies_cfg, active_node, nodes)
+        except (OSError, ValueError) as e:
+            self._last_error = "生成配置失败: %s" % e
+            self.log.error(self._last_error)
+            return False, self._last_error
+        ok, msg = self.validate_config(cfg)
+        if not ok:
+            self._last_error = msg
+            self.log.error(msg)
+            return False, msg
+        try:
+            self.write_config(cfg)
+        except OSError as e:
+            self._last_error = "写入配置失败: %s" % e
+            self.log.error(self._last_error)
+            return False, self._last_error
+        ok, msg = self.stop(wait=True)
+        if not ok:
+            return False, msg
         enabled_list = [p for p in (proxies_cfg or []) if p.get("enabled")]
         if not enabled_list:
             return True, "已停止（无启用的代理配置）"
@@ -248,6 +338,11 @@ class CoreManager(object):
                 return True, "已运行"
             if not os.path.isfile(self.config_file):
                 return False, "配置尚未生成，请先在代理页面保存并应用配置"
+            ok, msg = self._check_file(self.config_file)
+            if not ok:
+                self._last_error = msg
+                self.log.error(msg)
+                return False, msg
             # 父进程负责打开日志 fd 给子进程使用；Popen 之后必须立即在父进程关闭
             try:
                 log_f = open(self.core_log, "a", encoding="utf-8")
@@ -307,9 +402,15 @@ class CoreManager(object):
             if not pid:
                 self._proc = None
                 self._clear_pid()
-                return True
+                return True, "已停止"
+            ours_alive = proc is not None and proc.pid == pid and proc.poll() is None
+            if not ours_alive and not self._pid_is_core(pid):
+                self.log.warn("pid 文件指向的进程不是本核心，已清理: pid=%s" % pid)
+                self._proc = None
+                self._clear_pid()
+                return True, "已停止"
             # 优先用 Popen.wait 等待退出（避免 os.kill + 手动 sleep 的竞态）
-            if proc is not None and proc.poll() is None:
+            if ours_alive:
                 try:
                     if sys.platform == "win32":
                         subprocess.run(
@@ -357,12 +458,18 @@ class CoreManager(object):
                                 time.sleep(0.1)
                 except (OSError, subprocess.SubprocessError) as e:
                     self.log.warn("停止 sing-box 异常: %s" % e)
+            if wait and self._pid_alive(pid):
+                self._last_error = "停止 sing-box 失败，进程仍在运行 (pid=%s)" % pid
+                self.log.error(self._last_error)
+                return False, self._last_error
             self._proc = None
             self._clear_pid()
-            return True
+            return True, "已停止"
 
     def restart(self):
-        self.stop(wait=True)
+        ok, msg = self.stop(wait=True)
+        if not ok:
+            return False, msg
         return self.start()
 
     def status(self):
