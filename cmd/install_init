@@ -14,6 +14,19 @@ fail() {
   exit 1
 }
 
+# 计算 SHA256：fnOS 精简环境可能没有 sha256sum，依次尝试常见实现。
+sha256_file() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{print $1}'
+  elif command -v openssl >/dev/null 2>&1; then
+    openssl dgst -sha256 "$1" | awk '{print $NF}'
+  else
+    return 1
+  fi
+}
+
 echo "== fn-socks install_init =="
 
 # ---------- 0) 旧版本（root 运行）升级到包用户时迁移数据所有权 ----------
@@ -42,14 +55,16 @@ SB_SHA256="$APPDEST/bin/sing-box.sha256"
 [ -f "$SB" ] || fail "安装包缺少 sing-box 核心: $SB"
 [ -x "$SB" ] || fail "sing-box 核心没有可执行权限: $SB（请用官方 fnpack 在 Linux 上打包）"
 [ -f "$SB_SHA256" ] || fail "安装包缺少核心校验文件: $SB_SHA256"
-
-"$SB" version >/dev/null 2>&1 || fail "sing-box 核心无法执行或版本输出异常: $SB"
+[ -d "$APPDEST/www" ] && [ -f "$APPDEST/www/index.html" ] || fail "安装包缺少 Web 静态文件: $APPDEST/www/index.html"
 
 EXPECTED="$(awk 'NR==1 {print $1}' "$SB_SHA256" 2>/dev/null || true)"
-ACTUAL="$(sha256sum "$SB" 2>/dev/null | awk '{print $1}' || true)"
+ACTUAL="$(sha256_file "$SB" 2>/dev/null || true)"
 if [ -z "$EXPECTED" ] || [ -z "$ACTUAL" ] || [ "$EXPECTED" != "$ACTUAL" ]; then
-  fail "sing-box 完整性校验失败，拒绝安装不完整的核心。"
+  fail "sing-box 完整性校验失败（sha256 工具缺失或文件被修改），拒绝安装。"
 fi
+
+# 先校验完整性，再执行包内二进制，避免在 root 安装阶段运行未经验证的文件。
+"$SB" version >/dev/null 2>&1 || fail "sing-box 核心无法执行或版本输出异常: $SB"
 echo "sing-box 核心就绪并通过完整性校验: $SB"
 
 # ---------- 3) 确认包用户可写数据目录 ----------

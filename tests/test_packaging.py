@@ -1,6 +1,7 @@
 """fnOS 上架规范回归测试：防止 manifest / 权限 / 运行时配置被改回不合规状态。"""
 
 import json
+import struct
 import unittest
 from pathlib import Path
 
@@ -15,6 +16,13 @@ def read_manifest():
         key, value = line.split("=", 1)
         values[key.strip()] = value.strip()
     return values
+
+
+def png_size(path):
+    data = path.read_bytes()
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise AssertionError("%s 不是 PNG" % path)
+    return struct.unpack(">II", data[16:24])
 
 
 class TestFnosPackaging(unittest.TestCase):
@@ -35,6 +43,21 @@ class TestFnosPackaging(unittest.TestCase):
         entry = ui[".url"]["fn-socks.main"]
         self.assertFalse(entry["allUsers"])
         self.assertEqual(entry["control"]["accessPerm"], "readonly")
+
+    def test_package_icons_have_official_dimensions(self):
+        self.assertEqual(png_size(ROOT / "ICON.PNG"), (64, 64))
+        self.assertEqual(png_size(ROOT / "ICON_256.PNG"), (256, 256))
+        self.assertEqual(png_size(ROOT / "app" / "ui" / "images" / "icon_64.png"), (64, 64))
+        self.assertEqual(png_size(ROOT / "app" / "ui" / "images" / "icon_256.png"), (256, 256))
+
+    def test_install_verifies_core_before_executing_it(self):
+        install = (ROOT / "cmd" / "install_init").read_text(encoding="utf-8")
+        self.assertLess(install.index("ACTUAL="), install.index('"$SB" version'))
+
+    def test_health_probe_does_not_require_curl(self):
+        main = (ROOT / "cmd" / "main").read_text(encoding="utf-8")
+        self.assertIn("probe_http", main)
+        self.assertIn("urllib.request", main)
 
     def test_lifecycle_uses_python312_path_and_no_apt(self):
         main = (ROOT / "cmd" / "main").read_text(encoding="utf-8")
