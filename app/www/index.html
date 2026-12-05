@@ -58,7 +58,7 @@
         </div>
       </div>
       <div class="sidebar-foot">
-        <span id="version-label">v1.0.9</span>
+        <span id="version-label">v1.1.1</span>
         <span>fnOS App</span>
       </div>
     </div>
@@ -407,7 +407,8 @@ curl -x socks5://127.0.0.1:1080 https://example.com
       <div class="field">
         <label>访问令牌</label>
         <input type="password" id="login-token" placeholder="粘贴首次启动生成的访问令牌" autocomplete="off">
-        <div class="desc">令牌存储在应用数据目录的 <code>auth_token</code> 文件中；登录后保存在浏览器本地。</div>
+        <div class="desc">令牌文件：<code id="login-token-path">应用数据目录/auth_token</code></div>
+        <div class="desc" id="login-token-missing" hidden>未找到令牌文件，请检查应用数据目录权限后重启应用。</div>
       </div>
     </div>
     <div class="modal-foot">

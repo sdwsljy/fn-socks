@@ -397,12 +397,13 @@ def parse_socks(rest, fragment=""):
         return None
     data = {"version": "5"}
     userinfo = helpers.unquote_text(userinfo) or ""
-    if ":" in userinfo:
-        u, _, p = userinfo.partition(":")
+    if userinfo:
+        # SOCKS5 用户名/密码必须成对；只有用户名或密码的 URI 视为无效，避免生成半套凭据。
+        u, sep, p = userinfo.partition(":")
+        if not sep or not u or not p:
+            return None
         data["username"] = u
         data["password"] = p
-    elif userinfo:
-        data["username"] = userinfo
     return make_node("socks", fragment, host, port, data)
 
 

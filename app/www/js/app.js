@@ -125,6 +125,8 @@ async function ensureAuth() {
   // 首次进入：若启用鉴权且回话无 token（或 token 失效）则弹登录
   try {
     const st = await api("GET", "/api/auth/status");
+    if (st.token_path) $("#login-token-path").textContent = st.token_path;
+    $("#login-token-missing").hidden = st.token_exists !== false;
     if (st.require_auth === false) return;  // 未启用鉴权，无需登录
   } catch (e) {
     // /api/auth/status 免鉴权，一般不抛

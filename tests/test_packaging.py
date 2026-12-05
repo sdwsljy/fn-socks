@@ -89,6 +89,12 @@ class TestFnosPackaging(unittest.TestCase):
         self.assertNotIn("apt-get", install)
         self.assertIn("install_dep_apps", read_manifest())
 
+    def test_token_can_be_read_from_cmd_main(self):
+        main = (ROOT / "cmd" / "main").read_text(encoding="utf-8")
+        self.assertIn('TOKEN_FILE="$DATA_DIR/auth_token"', main)
+        self.assertIn("token)", main)
+        self.assertIn("cat \"$TOKEN_FILE\"", main)
+
 
 if __name__ == "__main__":
     unittest.main()

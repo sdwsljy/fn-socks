@@ -63,21 +63,37 @@ def _resolve_auth_token(args, data_dir, logger):
                     os.chmod(token_path, 0o600)
                 except OSError:
                     pass
+                logger.info("访问令牌文件: %s" % token_path)
                 return existing
-    except OSError:
-        pass
-    # 自动生成并持久化：用户首次启动从该文件取出
+    except OSError as e:
+        # 常见于旧 root 版本遗留的 root:root 0600 文件。目录归包用户时可以直接重建。
+        logger.warn("读取访问令牌文件失败: %s (%s)，将尝试重建" % (token_path, e))
+
+    # 自动生成并以原子替换方式持久化。旧文件不可读/为空时先删除，避免 O_TRUNC 失败。
     new_token = secrets.token_urlsafe(24)
+    tmp_path = token_path + ".tmp"
     try:
-        fd = os.open(token_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(new_token)
         try:
-            os.chmod(token_path, 0o600)
+            if os.path.exists(token_path):
+                os.unlink(token_path)
         except OSError:
             pass
+        fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(new_token)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp_path, 0o600)
+        os.replace(tmp_path, token_path)
     except OSError as e:
-        logger.error("持久化 auth_token 失败: %s" % e)
+        try:
+            if os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise RuntimeError(
+            "无法创建访问令牌文件 %s: %s。请确认应用数据目录归包用户所有且可写。" % (token_path, e)
+        )
     logger.warn("首次启动：已自动生成访问令牌并写入 %s" % token_path)
     logger.warn("API 调用需在请求头携带：Authorization: Bearer <token>")
     return new_token
@@ -155,7 +171,11 @@ def main(argv=None):
     if saved_binary:
         core.set_binary(saved_binary)
 
-    auth_token = _resolve_auth_token(args, data_dir, logger)
+    try:
+        auth_token = _resolve_auth_token(args, data_dir, logger)
+    except RuntimeError as e:
+        logger.error(str(e))
+        return 1
 
     ctx = api_mod.AppContext(
         store=store,
@@ -165,6 +185,8 @@ def main(argv=None):
         core_log_path=core_log,
         app_log_path=app_log,
         auth_token=auth_token,
+        service_port=args.port,
+        token_path=os.path.join(data_dir, TOKEN_FILE),
     )
 
     app = App(auth_token=auth_token, logger=logger)

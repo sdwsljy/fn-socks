@@ -61,6 +61,7 @@ fn-socks/
     ├── test_security.py     # 安全 / 存储 / Web 回归测试
     ├── test_regressions.py  # 节点身份 / 传输 / 认证回归测试
     ├── test_packaging.py    # 包清单 / 权限 / 图标 / 生命周期脚本测试
+    ├── test_lifecycle.py    # 启动失败清理 / 停止进程复核回归测试
     ├── test_ui.py           # 前端 ID / 导航 / 响应式布局回归测试
     └── e2e_test.py          # 真实 sing-box 端到端测试
 ```
@@ -169,6 +170,9 @@ python tools/run_dev.py --core-path /path/to/sing-box
   可通过 `--auth-token <口令>` 显式指定、或 `--auth-token-file <路径>` 从文件读取；
   `--no-auto-token` 默认被忽略，只有同时设置 `FN_SOCKS_ALLOW_NO_AUTH=1` 才会完全关闭鉴权
   （**仅本地 dev 用，存在严重安全风险**）。令牌文件权限为 `0600`，数据目录权限为 `0700`。
+  安装后可执行 `/var/apps/fn-socks/cmd/main token` 查看令牌文件路径与内容；登录页也会显示实际路径。
+  若令牌文件不可读或为空，启动时会自动重建；无法写入时启动直接失败并在 `$TRIM_TEMP_LOGFILE` 给出明确错误，
+  不会再出现“服务已启动但拿不到令牌”的情况。
   令牌比较使用 `hmac.compare_digest` 抗时序侧信道；登录失败会固定延迟 0.3 秒，降低暴力枚举速度。
 - **CSRF 防护**：所有非简单 GET 方法请求在跨域情况下默认被拒；浏览器需带 `Origin/Referer` 同源
   或携带 `Authorization` 头方可通过。

@@ -73,6 +73,24 @@ class TestSubscriptionIdentity(unittest.TestCase):
         self.assertEqual(settings["proxies"][0]["node_id"], "", "引用已删除节点的代理应被清空")
         self.assertEqual(settings["active_node_id"], new["id"], "当前节点应切换到新节点")
 
+    def test_refresh_keeps_manual_active_node(self):
+        self._update(_sub_body(8388))
+        sub_node = self.store.load_nodes()[0]
+        manual = {"id": "manual-node", "name": "手动节点", "type": "socks",
+                  "server": "127.0.0.1", "port": 1080, "data": {}}
+        self.store.save_nodes(self.store.load_nodes() + [manual])
+        self.store.save_settings({
+            "proxies": [{"id": "p1", "enabled": True, "listen": "127.0.0.1", "port": 1080,
+                         "username": "", "password": "", "node_id": sub_node["id"]}],
+            "active_node_id": manual["id"],
+        })
+
+        self._update(_sub_body(8389, name="B"))
+        settings = self.store.load_settings()
+        self.assertEqual(settings["active_node_id"], manual["id"],
+                         "刷新单个订阅不应把其他订阅/手动节点设为当前节点")
+        self.assertEqual(settings["proxies"][0]["node_id"], "", "旧订阅节点删除后应清空代理引用")
+
     def test_delete_sub_returns_false_when_missing(self):
         self.assertTrue(self.mgr.delete_sub(self.sub_id))
         self.assertFalse(self.mgr.delete_sub(self.sub_id))
@@ -112,6 +130,14 @@ class TestParserRegressions(unittest.TestCase):
         self.assertEqual(node["type"], "hysteria")
         self.assertEqual(node["data"]["auth"], "abc")
         self.assertEqual(node["data"]["up_mbps"], 10)
+
+    def test_socks_requires_username_and_password_pair(self):
+        self.assertIsNone(parsers.links.parse_link("socks://onlyuser@1.2.3.4:1080#U"))
+        self.assertIsNone(parsers.links.parse_link("socks://user:@1.2.3.4:1080#P"))
+        node = parsers.links.parse_link("socks://user:pass@1.2.3.4:1080#A")
+        self.assertIsNotNone(node)
+        self.assertEqual(node["data"]["username"], "user")
+        self.assertEqual(node["data"]["password"], "pass")
 
     def test_http_transport_not_httpupgrade(self):
         node = {"name": "h", "type": "vmess", "server": "1.2.3.4", "port": 443,

@@ -12,6 +12,7 @@ SERVER_DIR="$TRIM_APPDEST/server"
 WWW_DIR="$TRIM_APPDEST/www"
 DATA_DIR="$TRIM_PKGVAR"
 PID_FILE="$DATA_DIR/server.pid"
+TOKEN_FILE="$DATA_DIR/auth_token"
 PORT="${TRIM_SERVICE_PORT:-15666}"
 
 ensure_dirs() {
@@ -62,6 +63,32 @@ except Exception:
 PY
 }
 
+# 等待并终止指定 pid；每次发信号前重新确认 cmdline，避免 pid 复用后误杀。
+kill_verified() {
+  KP_PID="$1"
+  KP_PATTERN="$2"
+  KP_WAIT="$3"
+  [ -n "$KP_PID" ] || return 0
+  [ -n "$KP_PATTERN" ] || return 1
+  kill -0 "$KP_PID" 2>/dev/null || return 0
+  pid_matches "$KP_PID" "$KP_PATTERN" || return 0
+  kill "$KP_PID" 2>/dev/null || true
+  KP_I=0
+  while [ "$KP_I" -lt "$KP_WAIT" ]; do
+    kill -0 "$KP_PID" 2>/dev/null || return 0
+    sleep 0.5
+    KP_I=$((KP_I + 1))
+  done
+  if kill -0 "$KP_PID" 2>/dev/null && pid_matches "$KP_PID" "$KP_PATTERN"; then
+    kill -9 "$KP_PID" 2>/dev/null || true
+    sleep 0.3
+  fi
+  if kill -0 "$KP_PID" 2>/dev/null && pid_matches "$KP_PID" "$KP_PATTERN"; then
+    return 1
+  fi
+  return 0
+}
+
 start() {
   ensure_dirs
   if [ -z "${TRIM_APPDEST:-}" ] || [ ! -d "$WWW_DIR" ] || [ ! -f "$WWW_DIR/index.html" ]; then
@@ -75,9 +102,18 @@ start() {
   if [ -f "$PID_FILE" ]; then
     PID="$(cat "$PID_FILE" 2>/dev/null)"
     if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null && pid_matches "$PID" "$SERVER_DIR/main.py"; then
-      exit 0
+      CODE="$(probe_http "$PORT")"
+      if [ "$CODE" = "200" ] || [ "$CODE" = "401" ]; then
+        exit 0
+      fi
+      echo "已有服务进程未通过健康检查，正在重启..." > "$LOG"
+      if ! stop; then
+        echo "旧进程无法停止，启动中止。" > "$LOG"
+        exit 1
+      fi
+    else
+      rm -f "$PID_FILE"
     fi
-    rm -f "$PID_FILE"
   fi
   if [ -z "$PY" ] || [ ! -x "$PY" ]; then
     echo "未找到 Python 运行时 /var/apps/python312/target/bin/python3，请确认应用依赖 python312 已安装。" > "$LOG"
@@ -107,6 +143,7 @@ start() {
     if [ -z "$PID" ] || ! kill -0 "$PID" 2>/dev/null; then
       echo "服务进程已退出，请查看日志: $DATA_DIR/logs/app.log" > "$LOG"
       rm -f "$PID_FILE"
+      stop || true
       exit 1
     fi
     # 健康探测：HTTP 200 即可，鉴权层会回 401 但说明 web 已就绪
@@ -121,37 +158,33 @@ start() {
     exit 0
   fi
   echo "服务启动失败（健康探测未通过），请查看日志: $DATA_DIR/logs/app.log" > "$LOG"
+  kill_verified "$PID" "$SERVER_DIR/main.py" 10 || true
+  rm -f "$PID_FILE"
+  # 后端可能已拉起核心进程，启动失败时一并清理，避免残留端口。
+  stop || true
   exit 1
 }
 
 stop() {
   if [ -f "$PID_FILE" ]; then
     PID="$(cat "$PID_FILE" 2>/dev/null)"
-    if [ -n "$PID" ] && pid_matches "$PID" "$SERVER_DIR/main.py"; then
-      kill "$PID" 2>/dev/null
-      for i in $(seq 1 10); do
-        kill -0 "$PID" 2>/dev/null || break
-        sleep 0.5
-      done
-      kill -9 "$PID" 2>/dev/null
+    if ! kill_verified "$PID" "$SERVER_DIR/main.py" 10; then
+      echo "停止 fn-socks 服务失败（pid=$PID 仍在运行），请检查进程。" > "$LOG"
+      return 1
     fi
     rm -f "$PID_FILE"
   fi
   # 兜底：清理 sing-box 核心进程（后端正常退出会自动停止，此处防残留）
   SB_PID_FILE="$DATA_DIR/core/core.pid"
-  if [ -f "$SB_PID_FILE" ]; then
+  if [ -n "${TRIM_APPDEST:-}" ] && [ -f "$SB_PID_FILE" ]; then
     SB_PID="$(cat "$SB_PID_FILE" 2>/dev/null)"
-    if [ -n "$SB_PID" ] && pid_matches "$SB_PID" "$TRIM_APPDEST/bin/sing-box"; then
-      kill "$SB_PID" 2>/dev/null
-      for i in $(seq 1 6); do
-        kill -0 "$SB_PID" 2>/dev/null || break
-        sleep 0.5
-      done
-      kill -9 "$SB_PID" 2>/dev/null
+    if ! kill_verified "$SB_PID" "$TRIM_APPDEST/bin/sing-box" 6; then
+      echo "停止 sing-box 失败（pid=$SB_PID 仍在运行）。" > "$LOG"
+      return 1
     fi
     rm -f "$SB_PID_FILE" 2>/dev/null
   fi
-  exit 0
+  return 0
 }
 
 status() {
@@ -167,7 +200,17 @@ status() {
 
 case "$1" in
   start) start ;;
-  stop) stop ;;
+  stop) stop; exit $? ;;
   status) status ;;
-  *) echo "Usage: $0 start|stop|status" > "$LOG"; exit 1 ;;
+  token)
+    if [ -s "$TOKEN_FILE" ]; then
+      echo "令牌文件: $TOKEN_FILE"
+      cat "$TOKEN_FILE"
+      echo
+    else
+      echo "未找到访问令牌文件: $TOKEN_FILE" >&2
+      exit 1
+    fi
+    ;;
+  *) echo "Usage: $0 start|stop|status|token" > "$LOG"; exit 1 ;;
 esac

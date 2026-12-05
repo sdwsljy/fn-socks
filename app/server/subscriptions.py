@@ -344,90 +344,95 @@ class SubscriptionManager(object):
 
     # ---------------------------------------------------------- 更新
     def update_sub(self, sub_id):
+        # 只在校验订阅时短暂持锁；网络请求放到锁外，避免慢订阅阻塞其他订阅操作。
         with self._lock:
             sub = self.get_sub(sub_id)
             if not sub:
                 raise ValueError("订阅不存在")
-            body, headers = self.fetch(sub)
-            nodes, fmt, parsed, failed = parsers.parse_subscription_text(body)
-            # 空内容/解析失败时保留原有节点，避免机场临时返回错误页把本地节点清空。
-            if not nodes:
-                raise ValueError(
-                    "未能从订阅中解析出任何节点（格式: %s, 失败 %d 条）" % (fmt, failed)
-                )
-            info = self.parse_userinfo(headers)
-            now = util.now_ts()
-            # 在 store 事务内完成节点替换 + 元数据回写
-            with self.store.transaction():
-                all_nodes = self.store.load_nodes()
-                subs = self.store.load_subs()
-                current_sub = next((x for x in subs if x.get("id") == sub_id), None)
-                if current_sub is None:
-                    raise ValueError("订阅已被删除")
-                kept = [n for n in all_nodes if n.get("sub_id") != sub_id]
-                old_nodes = [n for n in all_nodes if n.get("sub_id") == sub_id]
-                # 以 (type, server, port) 为稳定身份；同键多节点按出现顺序复用，避免重复项共用一个 id。
-                old_by_key = {}
-                for old in old_nodes:
-                    old_by_key.setdefault(_node_key(old), []).append(old)
-                reused_ids = set()
-                for n in nodes:
-                    key = _node_key(n)
-                    old = None
-                    for candidate in old_by_key.get(key, []):
-                        if candidate.get("id") not in reused_ids:
-                            old = candidate
-                            break
-                    if old is not None:
-                        n["id"] = old["id"]
-                        reused_ids.add(old["id"])
-                        n["created_at"] = old.get("created_at") or now
-                        if old.get("custom_name"):
-                            n["custom_name"] = old["custom_name"]
-                    else:
-                        n["id"] = util.new_id()
-                        n["created_at"] = now
-                    n["sub_id"] = sub_id
-                    n["group"] = current_sub.get("remark") or sub_id
-                kept.extend(nodes)
-                self.store.save_nodes(kept)
-
-                removed_ids = {n.get("id") for n in old_nodes if n.get("id") not in reused_ids}
-                valid_ids = {n.get("id") for n in nodes if n.get("id")}
-                settings = self.store.load_settings()
-                changed = False
-                # 节点被删除/替换后，清空引用它的代理条目，避免配置生成时静默回退 direct。
-                for proxy in settings.get("proxies") or []:
-                    if proxy.get("node_id") in removed_ids:
-                        proxy["node_id"] = ""
-                        changed = True
-                active = settings.get("active_node_id")
-                if active in removed_ids or (active and active not in valid_ids):
-                    settings["active_node_id"] = nodes[0]["id"] if nodes else None
-                    changed = True
-                    if nodes:
-                        self.log.info("当前节点已失效，自动切换到: %s" % (
-                            nodes[0].get("custom_name") or nodes[0].get("name") or nodes[0].get("id")))
-                elif not active and nodes:
-                    settings["active_node_id"] = nodes[0]["id"]
-                    changed = True
-                    self.log.info("自动选择节点: %s" % (
-                        nodes[0].get("custom_name") or nodes[0].get("name") or nodes[0].get("id")))
-                if changed:
-                    self.store.save_settings(settings)
-                # 元数据回写（同事务）
-                current_sub["last_update"] = now
-                current_sub["last_attempt"] = now
-                current_sub["node_count"] = len(nodes)
-                current_sub["format"] = fmt
-                current_sub["info"] = info
-                current_sub["error"] = None
-                self.store.save_subs(subs)
-            self.log.info(
-                "更新订阅[%s] 完成: %d 个节点 (格式=%s, 失败=%d)"
-                % (sub.get("remark"), len(nodes), fmt, failed)
+        body, headers = self.fetch(sub)
+        nodes, fmt, parsed, failed = parsers.parse_subscription_text(body)
+        # 空内容/解析失败时保留原有节点，避免机场临时返回错误页把本地节点清空。
+        if not nodes:
+            raise ValueError(
+                "未能从订阅中解析出任何节点（格式: %s, 失败 %d 条）" % (fmt, failed)
             )
-            return {"nodes": len(nodes), "format": fmt, "failed": failed, "info": info}
+        info = self.parse_userinfo(headers)
+        now = util.now_ts()
+        # 在 store 事务内完成节点替换 + 元数据回写
+        with self.store.transaction():
+            all_nodes = self.store.load_nodes()
+            subs = self.store.load_subs()
+            current_sub = next((x for x in subs if x.get("id") == sub_id), None)
+            if current_sub is None:
+                raise ValueError("订阅已被删除")
+            # 拉取期间用户可能改过订阅地址；旧响应不能覆盖新地址的节点。
+            if (current_sub.get("url") or "") != (sub.get("url") or ""):
+                raise ValueError("订阅地址已变更，请重新更新")
+            kept = [n for n in all_nodes if n.get("sub_id") != sub_id]
+            old_nodes = [n for n in all_nodes if n.get("sub_id") == sub_id]
+            # 以 (type, server, port) 为稳定身份；同键多节点按出现顺序复用，避免重复项共用一个 id。
+            old_by_key = {}
+            for old in old_nodes:
+                old_by_key.setdefault(_node_key(old), []).append(old)
+            reused_ids = set()
+            for n in nodes:
+                key = _node_key(n)
+                old = None
+                for candidate in old_by_key.get(key, []):
+                    if candidate.get("id") not in reused_ids:
+                        old = candidate
+                        break
+                if old is not None:
+                    n["id"] = old["id"]
+                    reused_ids.add(old["id"])
+                    n["created_at"] = old.get("created_at") or now
+                    if old.get("custom_name"):
+                        n["custom_name"] = old["custom_name"]
+                else:
+                    n["id"] = util.new_id()
+                    n["created_at"] = now
+                n["sub_id"] = sub_id
+                n["group"] = current_sub.get("remark") or sub_id
+            kept.extend(nodes)
+            self.store.save_nodes(kept)
+
+            removed_ids = {n.get("id") for n in old_nodes if n.get("id") not in reused_ids}
+            # active 可能指向其他订阅或手动导入的节点，必须基于替换后的完整节点集判断。
+            valid_ids = {n.get("id") for n in kept if n.get("id")}
+            settings = self.store.load_settings()
+            changed = False
+            # 节点被删除/替换后，清空引用它的代理条目，避免配置生成时静默回退 direct。
+            for proxy in settings.get("proxies") or []:
+                if proxy.get("node_id") in removed_ids:
+                    proxy["node_id"] = ""
+                    changed = True
+            active = settings.get("active_node_id")
+            if active in removed_ids or (active and active not in valid_ids):
+                settings["active_node_id"] = nodes[0]["id"] if nodes else None
+                changed = True
+                if nodes:
+                    self.log.info("当前节点已失效，自动切换到: %s" % (
+                        nodes[0].get("custom_name") or nodes[0].get("name") or nodes[0].get("id")))
+            elif not active and nodes:
+                settings["active_node_id"] = nodes[0]["id"]
+                changed = True
+                self.log.info("自动选择节点: %s" % (
+                    nodes[0].get("custom_name") or nodes[0].get("name") or nodes[0].get("id")))
+            if changed:
+                self.store.save_settings(settings)
+            # 元数据回写（同事务）
+            current_sub["last_update"] = now
+            current_sub["last_attempt"] = now
+            current_sub["node_count"] = len(nodes)
+            current_sub["format"] = fmt
+            current_sub["info"] = info
+            current_sub["error"] = None
+            self.store.save_subs(subs)
+        self.log.info(
+            "更新订阅[%s] 完成: %d 个节点 (格式=%s, 失败=%d)"
+            % (sub.get("remark"), len(nodes), fmt, failed)
+        )
+        return {"nodes": len(nodes), "format": fmt, "failed": failed, "info": info}
 
     def update_all(self):
         subs = self.store.load_subs()

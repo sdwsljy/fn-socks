@@ -244,6 +244,18 @@ def main():
             "username": "", "password": "",
         })
         check("保存 SOCKS 配置", r.get("ok") is True, json.dumps(r, ensure_ascii=False))
+
+        r = api("GET", "/api/config/proxies")
+        proxy_id = (r.get("proxies") or [{}])[0].get("id")
+        r = api("PUT", "/api/config/proxies/%s" % proxy_id, {"port": APP_PORT})
+        check("代理端口不能占用 Web 管理端口",
+              r.get("ok") is False and "Web 管理端口" in (r.get("error") or ""),
+              json.dumps(r, ensure_ascii=False))
+        r = api("PUT", "/api/config/proxies/%s" % proxy_id, {"username": "admin"})
+        check("修改用户名但不提供密码应被拒绝",
+              r.get("ok") is False and "密码" in (r.get("error") or ""),
+              json.dumps(r, ensure_ascii=False))
+
         r = api("POST", "/api/config/socks/apply")
         check("应用 SOCKS 配置", r.get("ok") is True, json.dumps(r, ensure_ascii=False))
         check("代理核心运行中", wait_port("127.0.0.1", SOCKS_PORT))
