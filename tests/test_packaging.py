@@ -51,8 +51,22 @@ class TestFnosPackaging(unittest.TestCase):
         self.assertEqual(png_size(ROOT / "app" / "ui" / "images" / "icon_256.png"), (256, 256))
 
     def test_install_verifies_core_before_executing_it(self):
+        verify = (ROOT / "cmd" / "verify_app").read_text(encoding="utf-8")
+        self.assertLess(verify.index("ACTUAL="), verify.index('"$SB" version'))
+
+    def test_core_is_bundled_in_app_payload(self):
+        core = ROOT / "app" / "bin" / "sing-box"
+        self.assertTrue(core.is_file(), "app/bin/sing-box 必须随包提供")
+        self.assertGreater(core.stat().st_size, 1_000_000)
+        self.assertTrue((ROOT / "app" / "bin" / "sing-box.sha256").is_file())
+
+    def test_install_init_does_not_check_files_before_extraction(self):
         install = (ROOT / "cmd" / "install_init").read_text(encoding="utf-8")
-        self.assertLess(install.index("ACTUAL="), install.index('"$SB" version'))
+        self.assertNotIn("bin/sing-box", install)
+        self.assertNotIn("www/index.html", install)
+        for name in ("install_callback", "upgrade_callback"):
+            callback = (ROOT / "cmd" / name).read_text(encoding="utf-8")
+            self.assertIn("verify_app", callback)
 
     def test_health_probe_does_not_require_curl(self):
         main = (ROOT / "cmd" / "main").read_text(encoding="utf-8")

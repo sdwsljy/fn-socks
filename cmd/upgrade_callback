@@ -1,8 +1,14 @@
 #!/bin/bash
-# 升级完成回调：把旧 root 版本的数据目录迁移给应用包用户
+# 升级完成回调：文件已替换，校验核心/静态文件，并迁移旧 root 版本的数据目录
 set -u
+
+DIR="$(cd "$(dirname "$0")" && pwd)"
+
 if [ "$(id -u)" = "0" ] && [ -n "${TRIM_USERNAME:-}" ] && [ -n "${TRIM_PKGVAR:-}" ] && [ -d "$TRIM_PKGVAR" ]; then
   GROUP="${TRIM_GROUPNAME:-$TRIM_USERNAME}"
   chown -R "$TRIM_USERNAME:$GROUP" "$TRIM_PKGVAR" 2>/dev/null || true
+  chmod 0700 "$TRIM_PKGVAR" 2>/dev/null || true
 fi
-exit 0
+
+"$DIR/verify_app"
+exit $?

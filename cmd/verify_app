@@ -1,0 +1,47 @@
+#!/bin/bash
+# fn-socks - 应用文件校验（必须在 install_callback / upgrade_callback 中执行）
+# install_init 在文件解压前运行，不能在这里检查 bin/sing-box。
+
+set -euo pipefail
+umask 022
+
+LOG="${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+APPDEST="${TRIM_APPDEST:-}"
+
+fail() {
+  echo "$1" > "$LOG"
+  exit 1
+}
+
+sha256_file() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{print $1}'
+  elif command -v openssl >/dev/null 2>&1; then
+    openssl dgst -sha256 "$1" | awk '{print $NF}'
+  else
+    return 1
+  fi
+}
+
+[ -n "$APPDEST" ] || fail "安装环境缺少 TRIM_APPDEST，无法校验应用文件。"
+
+SB="$APPDEST/bin/sing-box"
+SB_SHA256="$APPDEST/bin/sing-box.sha256"
+
+[ -f "$SB" ] || fail "安装包缺少 sing-box 核心: $SB"
+[ -x "$SB" ] || fail "sing-box 核心没有可执行权限: $SB（请用官方 fnpack 在 Linux 上打包，或在 Linux 上运行 tools/build.sh）"
+[ -f "$SB_SHA256" ] || fail "安装包缺少核心校验文件: $SB_SHA256"
+[ -f "$APPDEST/www/index.html" ] || fail "安装包缺少 Web 静态文件: $APPDEST/www/index.html"
+
+EXPECTED="$(awk 'NR==1 {print $1}' "$SB_SHA256" 2>/dev/null || true)"
+ACTUAL="$(sha256_file "$SB" 2>/dev/null || true)"
+if [ -z "$EXPECTED" ] || [ -z "$ACTUAL" ] || [ "$EXPECTED" != "$ACTUAL" ]; then
+  fail "sing-box 完整性校验失败（sha256 工具缺失或文件被修改），拒绝安装。"
+fi
+
+# 先校验完整性，再执行包内二进制。
+"$SB" version >/dev/null 2>&1 || fail "sing-box 核心无法执行或版本输出异常: $SB"
+echo "sing-box 核心就绪并通过完整性校验: $SB"
+exit 0

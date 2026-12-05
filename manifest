@@ -1,5 +1,5 @@
 appname=fn-socks
-version=1.0.6
+version=1.0.7
 display_name=fn-socks
 desc=<b>基于 PassWall2 思路的飞牛应用</b><br>节点订阅 + SOCKS5/HTTP 混合代理（支持多端口配置、每条代理可指定独立出口节点、节点自定义名称）。<br>支持 ss / ssr / vmess / vless / trojan / hysteria / hysteria2 / tuic 等订阅格式（base64、Clash YAML、sing-box JSON、SSD），内置 sing-box 1.14.7 代理核心。
 source=thirdparty
@@ -16,4 +16,4 @@ desktop_uidir=ui
 desktop_applaunchname=fn-socks.main
 install_dep_apps=python312
 disable_authorization_path=true
-changelog=1.0.6: 修正包图标尺寸为官方要求的 64x64；安装阶段先校验 sing-box SHA256 再执行；启动健康探测增加 Python 回退，缺少 curl 时不再误报失败；补充 Web 静态文件完整性检查。
+changelog=1.0.7: 修复安装阶段误报“缺少 sing-box 核心”。install_init 在文件解压前执行，不再检查应用文件；新增 install_callback/upgrade_callback 统一调用 verify_app，在解压后校验核心、SHA256、执行权限和 Web 静态文件；启动时再次检查核心。核心仍随 app.tgz 一并打包，无需联网下载。

@@ -68,6 +68,10 @@ start() {
     echo "Web 静态文件缺失：$WWW_DIR，请重新安装应用。" > "$LOG"
     exit 1
   fi
+  if [ ! -x "$TRIM_APPDEST/bin/sing-box" ]; then
+    echo "sing-box 核心缺失或不可执行：$TRIM_APPDEST/bin/sing-box，请重新安装应用。" > "$LOG"
+    exit 1
+  fi
   if [ -f "$PID_FILE" ]; then
     PID="$(cat "$PID_FILE" 2>/dev/null)"
     if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null && pid_matches "$PID" "$SERVER_DIR/main.py"; then

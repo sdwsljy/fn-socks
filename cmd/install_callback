@@ -1,8 +1,14 @@
 #!/bin/bash
-# 安装完成回调：修正从 root 版本升级时遗留的数据目录所有权
+# 安装完成回调：文件已解压，校验核心/静态文件，并修正从 root 版本升级时遗留的数据目录所有权
 set -u
+
+DIR="$(cd "$(dirname "$0")" && pwd)"
+
 if [ "$(id -u)" = "0" ] && [ -n "${TRIM_USERNAME:-}" ] && [ -n "${TRIM_PKGVAR:-}" ] && [ -d "$TRIM_PKGVAR" ]; then
   GROUP="${TRIM_GROUPNAME:-$TRIM_USERNAME}"
   chown -R "$TRIM_USERNAME:$GROUP" "$TRIM_PKGVAR" 2>/dev/null || true
+  chmod 0700 "$TRIM_PKGVAR" 2>/dev/null || true
 fi
-exit 0
+
+"$DIR/verify_app"
+exit $?
