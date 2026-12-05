@@ -1,7 +1,7 @@
 appname=fn-socks
-version=1.0.7
-display_name=fn-socks
-desc=<b>基于 PassWall2 思路的飞牛应用</b><br>节点订阅 + SOCKS5/HTTP 混合代理（支持多端口配置、每条代理可指定独立出口节点、节点自定义名称）。<br>支持 ss / ssr / vmess / vless / trojan / hysteria / hysteria2 / tuic 等订阅格式（base64、Clash YAML、sing-box JSON、SSD），内置 sing-box 1.14.7 代理核心。
+version=1.0.8
+display_name=SOCKS 代理
+desc=<b>一站式 SOCKS5 / HTTP 代理管理</b><br>导入 ss / ssr / vmess / vless / trojan / hysteria / hysteria2 / tuic 等节点订阅，支持 base64、Clash YAML、sing-box JSON、SSD 等常见格式。<br>可为每个代理端口指定独立出口节点，支持多端口、用户名密码认证、核心自启动、TCP 测速、订阅定时更新与流量/到期信息展示。<br>内置 sing-box 1.14.7 核心，节点与配置全部保存在本机，不依赖外部面板或云服务。
 source=thirdparty
 platform=x86
 maintainer=胖啥胖
@@ -16,4 +16,4 @@ desktop_uidir=ui
 desktop_applaunchname=fn-socks.main
 install_dep_apps=python312
 disable_authorization_path=true
-changelog=1.0.7: 修复安装阶段误报“缺少 sing-box 核心”。install_init 在文件解压前执行，不再检查应用文件；新增 install_callback/upgrade_callback 统一调用 verify_app，在解压后校验核心、SHA256、执行权限和 Web 静态文件；启动时再次检查核心。核心仍随 app.tgz 一并打包，无需联网下载。
+changelog=1.0.8: 应用名称调整为「SOCKS 代理」，补充更完整的应用介绍；桌面入口与页面标题同步更新；核心功能与安装包布局不变。

@@ -26,6 +26,14 @@ def png_size(path):
 
 
 class TestFnosPackaging(unittest.TestCase):
+    def test_display_name_and_description(self):
+        manifest = read_manifest()
+        self.assertEqual(manifest.get("display_name"), "SOCKS 代理")
+        desc = manifest.get("desc", "")
+        self.assertGreater(len(desc), 120)
+        for keyword in ("SOCKS5", "HTTP", "sing-box", "vmess", "hysteria2", "tuic"):
+            self.assertIn(keyword, desc)
+
     def test_runs_as_package_user(self):
         privilege = json.loads((ROOT / "config" / "privilege").read_text(encoding="utf-8"))
         self.assertEqual(privilege["defaults"]["run-as"], "package")

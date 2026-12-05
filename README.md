@@ -1,6 +1,6 @@
-# fn-socks
+# SOCKS 代理（fn-socks）
 
-基于 [PassWall2](https://github.com/Openwrt-Passwall/openwrt-passwall2) 设计思路实现的飞牛私有云（fnOS）应用，核心能力：
+面向飞牛私有云（fnOS）的一站式 SOCKS5 / HTTP 代理管理应用：把节点订阅、节点测速、多端口出口和 sing-box 核心集中在一个本地界面里管理。设计思路参考 [PassWall2](https://github.com/Openwrt-Passwall/openwrt-passwall2)，核心能力：
 
 - **节点订阅**：添加 / 更新 / 删除订阅，自动识别并解析常见订阅格式
 - **SOCKS5 / HTTP 代理**：基于 sing-box 的 mixed 入站，同一端口同时提供 SOCKS5 与 HTTP 代理，可指定节点出口
