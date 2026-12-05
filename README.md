@@ -60,6 +60,8 @@ fn-socks/
     ├── test_parsers.py      # 解析器 / 配置生成单元测试
     ├── test_security.py     # 安全 / 存储 / Web 回归测试
     ├── test_regressions.py  # 节点身份 / 传输 / 认证回归测试
+    ├── test_packaging.py    # 包清单 / 权限 / 图标 / 生命周期脚本测试
+    ├── test_ui.py           # 前端 ID / 导航 / 响应式布局回归测试
     └── e2e_test.py          # 真实 sing-box 端到端测试
 ```
 

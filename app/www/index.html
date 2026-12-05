@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0a0f15">
 <title>SOCKS 代理</title>
 <link rel="stylesheet" href="css/app.css">
 </head>
@@ -11,89 +12,178 @@
 
   <aside class="sidebar">
     <div class="brand">
-      <div class="logo">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M5 12h4l2-6 3 12 2-6h3"/>
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 12h4l2-6 3 12 2-6h5"/>
         </svg>
       </div>
-      <div class="name">SOCKS 代理<small>多节点订阅 &amp; 多端口出口管理</small></div>
+      <div class="brand-text">
+        <strong>SOCKS 代理</strong>
+        <span>Proxy Console</span>
+      </div>
     </div>
-    <nav id="nav">
-      <button data-view="overview" class="active">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/></svg>
-        <span>概览</span>
-      </button>
-      <button data-view="subs">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h7"/><circle cx="18" cy="15" r="3"/><path d="M18 9V5"/></svg>
-        <span>节点订阅</span>
-      </button>
-      <button data-view="nodes">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.3 7.3l7.4 2.4M8.3 16.7l7.4-2.4"/></svg>
-        <span>节点列表</span>
-      </button>
-      <button data-view="socks">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5V3M16 5V3M3 10h18"/></svg>
-        <span>SOCKS / HTTP</span>
-      </button>
-      <button data-view="logs">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
-        <span>运行日志</span>
-      </button>
-    </nav>
-    <div class="sidebar-foot" id="version-label">v1.0.3</div>
+
+    <div class="nav-block">
+      <div class="nav-label">工作台</div>
+      <nav id="nav" aria-label="主导航">
+        <button data-view="overview" class="active">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span>概览</span>
+        </button>
+        <button data-view="subs">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h7"/><circle cx="18" cy="15" r="3"/><path d="M18 9V5"/></svg>
+          <span>节点订阅</span>
+        </button>
+        <button data-view="nodes">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.3 7.3l7.4 2.4M8.3 16.7l7.4-2.4"/></svg>
+          <span>节点列表</span>
+        </button>
+        <button data-view="socks">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5V3M16 5V3M3 10h18"/></svg>
+          <span>代理端口</span>
+        </button>
+        <button data-view="logs">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+          <span>运行日志</span>
+        </button>
+      </nav>
+    </div>
+
+    <div class="sidebar-bottom">
+      <div class="privacy-card">
+        <span class="privacy-dot"></span>
+        <div>
+          <strong>本地运行</strong>
+          <small>配置与节点不出内网</small>
+        </div>
+      </div>
+      <div class="sidebar-foot">
+        <span id="version-label">v1.0.9</span>
+        <span>fnOS App</span>
+      </div>
+    </div>
   </aside>
 
   <main class="main">
     <header class="topbar">
-      <h1 id="view-title">概览<span class="en" id="view-title-en">OVERVIEW</span></h1>
-      <div class="status-pill" id="core-pill">
-        <span class="dot"></span><span id="core-state">检测中…</span>
+      <div class="topbar-title">
+        <span class="eyebrow">CONTROL CENTER</span>
+        <h1 id="view-title">概览<span class="en">OVERVIEW</span></h1>
+      </div>
+      <div class="topbar-actions">
+        <div class="status-pill" id="core-pill">
+          <span class="dot"></span>
+          <span class="status-copy"><span class="status-label">代理核心</span><span id="core-state">检测中…</span></span>
+        </div>
       </div>
     </header>
 
     <div class="content">
 
       <section id="view-overview" class="view active">
-        <div class="stats">
-          <div class="stat"><div class="label">代理核心</div><div class="value" id="ov-core">—</div><div class="sub" id="ov-core-ver">sing-box</div></div>
-          <div class="stat"><div class="label">SOCKS 端口</div><div class="value" id="ov-port">—</div><div class="sub" id="ov-socks-state">未启用</div></div>
-          <div class="stat"><div class="label">节点总数</div><div class="value" id="ov-nodes">0</div><div class="sub">来自订阅 / 手动导入</div></div>
-          <div class="stat"><div class="label">订阅数量</div><div class="value" id="ov-subs">0</div><div class="sub" id="ov-active-node">未选择当前节点</div></div>
-        </div>
+        <p class="lead">查看核心、端口、节点与订阅的实时状态，常用操作集中在这里。</p>
 
-        <div class="panel">
-          <div class="panel-head"><h2>当前代理节点</h2><div class="hint" id="ov-node-hint"></div></div>
-          <div class="panel-body" id="ov-node-panel">
-            <div class="empty">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 7.3l7.4 2.4M8.3 16.7l7.4-2.4"/></svg>
-              <p>尚未选择节点</p>
-              <div class="hint">前往「节点列表」选择一个节点作为当前节点，然后在 SOCKS 配置中启用代理</div>
+        <div class="stats">
+          <div class="stat">
+            <div class="stat-head">
+              <span class="label">代理核心</span>
+              <span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg></span>
             </div>
+            <div class="value" id="ov-core">—</div>
+            <div class="sub" id="ov-core-ver">sing-box</div>
+          </div>
+          <div class="stat">
+            <div class="stat-head">
+              <span class="label">SOCKS 端口</span>
+              <span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h3M7 14h6M17 10h.01"/></svg></span>
+            </div>
+            <div class="value" id="ov-port">—</div>
+            <div class="sub" id="ov-socks-state">未启用</div>
+          </div>
+          <div class="stat">
+            <div class="stat-head">
+              <span class="label">节点总数</span>
+              <span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.3 7.3l7.4 2.4M8.3 16.7l7.4-2.4"/></svg></span>
+            </div>
+            <div class="value" id="ov-nodes">0</div>
+            <div class="sub">来自订阅 / 手动导入</div>
+          </div>
+          <div class="stat">
+            <div class="stat-head">
+              <span class="label">订阅数量</span>
+              <span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h7"/><circle cx="18" cy="15" r="3"/><path d="M18 9V5"/></svg></span>
+            </div>
+            <div class="value" id="ov-subs">0</div>
+            <div class="sub" id="ov-active-node">未选择当前节点</div>
           </div>
         </div>
 
-        <div class="panel">
-          <div class="panel-head"><h2>快速操作</h2></div>
-          <div class="panel-body" style="display:flex; gap:10px; flex-wrap:wrap;">
-            <button class="btn primary" id="quick-update">更新全部订阅</button>
-            <button class="btn" id="quick-import">导入节点链接</button>
-            <button class="btn" id="quick-apply">应用代理配置</button>
+        <div class="dash-grid">
+          <div class="panel node-panel">
+            <div class="panel-head">
+              <div>
+                <h2>当前代理节点</h2>
+                <p class="panel-desc">所有未单独指定出口的代理端口都会使用这个节点。</p>
+              </div>
+              <div class="hint" id="ov-node-hint"></div>
+            </div>
+            <div class="panel-body" id="ov-node-panel">
+              <div class="empty">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 7.3l7.4 2.4M8.3 16.7l7.4-2.4"/></svg>
+                <p>尚未选择节点</p>
+                <div class="hint">前往「节点列表」选择一个节点作为当前节点，然后在代理端口中启用代理</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel quick-panel">
+            <div class="panel-head">
+              <div>
+                <h2>快速操作</h2>
+                <p class="panel-desc">常用动作，一步直达。</p>
+              </div>
+            </div>
+            <div class="panel-body">
+              <div class="quick-list">
+                <button class="quick-action" id="quick-update" type="button">
+                  <span class="quick-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-4M4 5v6h6"/><path d="M4 13a8 8 0 0 0 14.9 4M20 19v-6h-6"/></svg></span>
+                  <span class="quick-copy"><strong>更新全部订阅</strong><small>拉取最新节点并保留现有配置</small></span>
+                  <span class="quick-arrow" aria-hidden="true">→</span>
+                </button>
+                <button class="quick-action" id="quick-import" type="button">
+                  <span class="quick-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 19h16"/></svg></span>
+                  <span class="quick-copy"><strong>导入节点链接</strong><small>支持 ss / vmess / vless / trojan 等</small></span>
+                  <span class="quick-arrow" aria-hidden="true">→</span>
+                </button>
+                <button class="quick-action" id="quick-apply" type="button">
+                  <span class="quick-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 4v5c0 4.4-3 7.4-7 9-4-1.6-7-4.6-7-9V7l7-4z"/><path d="M9 12l2 2 4-4"/></svg></span>
+                  <span class="quick-copy"><strong>应用代理配置</strong><small>保存端口配置并重启核心</small></span>
+                  <span class="quick-arrow" aria-hidden="true">→</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
       <section id="view-subs" class="view">
-        <div class="toolbar">
-          <button class="btn primary" id="sub-add-btn">＋ 添加订阅</button>
-          <button class="btn" id="sub-update-all-btn">全部更新</button>
-          <div class="spacer"></div>
-          <span class="hint" style="color:var(--muted);font-size:12px;" id="sub-count-hint"></span>
-        </div>
+        <p class="lead">管理订阅源，定时拉取节点，并查看套餐流量与到期时间。</p>
         <div class="panel">
-          <div class="panel-body" style="padding:0;">
+          <div class="panel-head">
+            <div>
+              <h2>订阅源</h2>
+              <p class="panel-desc">更新订阅会按服务器、端口和协议复用已有节点，保留自定义名称与当前选择。</p>
+            </div>
+            <div class="toolbar">
+              <span class="hint" id="sub-count-hint"></span>
+              <button class="btn" id="sub-update-all-btn" type="button">全部更新</button>
+              <button class="btn primary" id="sub-add-btn" type="button">＋ 添加订阅</button>
+            </div>
+          </div>
+          <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>备注</th><th>订阅地址</th><th>节点数</th><th>状态</th><th>套餐信息</th><th>最近更新</th><th style="width:170px;">操作</th></tr>
+                <tr><th>备注</th><th>订阅地址</th><th>节点数</th><th>状态</th><th>套餐信息</th><th>最近更新</th><th class="col-actions">操作</th></tr>
               </thead>
               <tbody id="sub-tbody"></tbody>
             </table>
@@ -102,73 +192,113 @@
       </section>
 
       <section id="view-nodes" class="view">
-        <div class="toolbar">
-          <button class="btn primary" id="node-import-btn">＋ 导入链接</button>
-          <div class="search-box">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
-            <input type="text" id="node-search" placeholder="搜索节点 / 服务器…">
-          </div>
-          <select id="node-group-filter" style="width:170px;"><option value="">全部分组</option></select>
-          <div class="spacer"></div>
-          <span class="hint" style="color:var(--muted);font-size:12px;" id="node-count-hint"></span>
-        </div>
+        <p class="lead">浏览全部节点，搜索、测速，或将某个节点设为全局当前节点。</p>
         <div class="panel">
-          <div class="panel-body" style="padding:0;">
-            <div style="overflow-x:auto;">
+          <div class="panel-head nodes-head">
+            <div>
+              <h2>节点库</h2>
+              <p class="panel-desc">支持按名称、服务器、分组筛选；延迟测试会从本机发起 TCP 连接。</p>
+            </div>
+            <div class="toolbar">
+              <div class="search-box">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+                <input type="text" id="node-search" placeholder="搜索节点 / 服务器…">
+              </div>
+              <select id="node-group-filter" class="select-compact"><option value="">全部分组</option></select>
+              <button class="btn primary" id="node-import-btn" type="button">＋ 导入链接</button>
+              <span class="hint" id="node-count-hint"></span>
+            </div>
+          </div>
+          <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>节点名称</th><th>类型</th><th>服务器</th><th>分组</th><th>延迟</th><th style="width:290px;">操作</th></tr>
+                <tr><th>节点名称</th><th>类型</th><th>服务器</th><th>分组</th><th>延迟</th><th class="col-actions">操作</th></tr>
               </thead>
               <tbody id="node-tbody"></tbody>
             </table>
-            </div>
           </div>
         </div>
       </section>
 
       <section id="view-socks" class="view">
+        <p class="lead">每个端口同时提供 SOCKS5 与 HTTP 代理，可独立指定出口节点和认证方式。</p>
         <div class="panel">
           <div class="panel-head">
-            <h2>SOCKS5 / HTTP 代理</h2>
-            <div class="hint">每个端口同时提供 SOCKS5 与 HTTP 代理（mixed 入站）；可配置多个代理端口，每条可指定独立出口节点</div>
-          </div>
-          <div class="panel-body">
-            <div class="toolbar">
-              <button class="btn" id="proxy-add" type="button">＋ 添加代理</button>
-              <span class="spacer"></span>
-              <span id="proxy-status-text" style="color:var(--muted);font-size:12.5px;"></span>
-              <button class="btn primary" id="proxy-apply-btn" type="button">保存并应用（重启核心）</button>
+            <div>
+              <h2>代理端口</h2>
+              <p class="panel-desc">修改后点击「保存并应用」重启核心生效；同一端口不可重复。</p>
             </div>
+            <div class="toolbar">
+              <span class="hint" id="proxy-status-text"></span>
+              <button class="btn" id="proxy-add" type="button">＋ 添加代理</button>
+              <button class="btn primary" id="proxy-apply-btn" type="button">保存并应用</button>
+            </div>
+          </div>
+          <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>启用</th><th>监听地址</th><th>端口</th><th>认证</th><th>出口节点</th><th style="text-align:right;">操作</th></tr>
+                <tr><th>启用</th><th>监听地址</th><th>端口</th><th>认证</th><th>出口节点</th><th class="col-actions">操作</th></tr>
               </thead>
               <tbody id="proxy-list"></tbody>
             </table>
-            <div id="proxy-msg" class="desc" style="margin-top:10px;"></div>
           </div>
+          <div id="proxy-msg" class="panel-note"></div>
         </div>
 
-        <div class="panel">
-          <div class="panel-head"><h2>使用示例</h2><div class="hint">同一端口两种协议均可连接</div></div>
-          <div class="panel-body">
-            <div class="log-box" style="height:auto; min-height:0; font-size:12.5px;" id="socks-example">
-# HTTP 代理（curl）
+        <div class="usage-grid">
+          <div class="code-card">
+            <div class="code-card-head"><span class="code-dot"></span><span>HTTP 代理</span></div>
+            <pre id="socks-example"># HTTP 代理（curl）
 curl -x http://127.0.0.1:1080 https://example.com
 
 # SOCKS5 代理（curl）
 curl -x socks5://127.0.0.1:1080 https://example.com
 
 # 浏览器 / 系统代理
-协议: HTTP 或 SOCKS5   地址: 127.0.0.1   端口: 1080
+协议: HTTP 或 SOCKS5   地址: 127.0.0.1   端口: 1080</pre>
+          </div>
+          <div class="tips-card">
+            <h3>使用提示</h3>
+            <ul>
+              <li>监听地址选择 <code>0.0.0.0</code> 时，局域网设备也可以连接。</li>
+              <li>需要认证的端口请同时填写用户名和密码。</li>
+              <li>「跟随全局当前节点」会使用概览页选择的节点。</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-logs" class="view">
+        <p class="lead">查看代理核心与服务运行日志，便于排查连接和启动问题。</p>
+        <div class="panel log-panel">
+          <div class="panel-head">
+            <div>
+              <h2>运行日志</h2>
+              <p class="panel-desc">默认展示最近 400 行；自动刷新每 5 秒执行一次。</p>
+            </div>
+            <div class="toolbar">
+              <select id="log-source" class="select-compact">
+                <option value="core">代理核心日志</option>
+                <option value="app">服务运行日志</option>
+              </select>
+              <button class="btn sm" id="log-refresh" type="button">刷新</button>
+              <label class="switch">
+                <input type="checkbox" id="log-auto" checked>
+                <span class="track"></span>
+                <span class="switch-label">自动刷新</span>
+              </label>
             </div>
           </div>
+          <div class="log-box" id="log-box"></div>
         </div>
       </section>
 
       <div class="modal-mask" id="proxy-modal">
         <div class="modal">
-          <div class="modal-head"><h3 id="proxy-modal-title">添加代理</h3><button class="modal-close" id="pm-cancel" type="button">&times;</button></div>
+          <div class="modal-head">
+            <div><span class="eyebrow">PROXY PORT</span><h3 id="proxy-modal-title">添加代理</h3></div>
+            <button class="modal-close" id="pm-cancel" type="button" aria-label="关闭">&times;</button>
+          </div>
           <div class="modal-body">
             <div class="form-grid">
               <div class="field">
@@ -183,16 +313,16 @@ curl -x socks5://127.0.0.1:1080 https://example.com
               <div class="field">
                 <label for="pm-port">监听端口</label>
                 <input type="number" id="pm-port" min="1" max="65535" placeholder="如 7890">
-                <div class="desc">1-65535，不可与其他代理条目重复</div>
+                <div class="desc">1–65535，不可与其他代理条目重复</div>
               </div>
-              <div class="field">
+              <div class="field span-2">
                 <label for="pm-node">出口节点</label>
                 <select id="pm-node"></select>
                 <div class="desc">不选择则跟随「全局当前节点」出口</div>
               </div>
               <div class="field">
-                <label for="pm-user">用户名 <span class="desc" style="display:inline;margin-left:6px;">（留空为免认证）</span></label>
-                <input type="text" id="pm-user" placeholder="可选" autocomplete="off">
+                <label for="pm-user">用户名 <span class="label-optional">可选</span></label>
+                <input type="text" id="pm-user" placeholder="留空为免认证" autocomplete="off">
               </div>
               <div class="field">
                 <label for="pm-pass">密码</label>
@@ -208,29 +338,16 @@ curl -x socks5://127.0.0.1:1080 https://example.com
         </div>
       </div>
 
-      <section id="view-logs" class="view">
-        <div class="toolbar">
-          <select id="log-source" style="width:150px;">
-            <option value="core">代理核心日志</option>
-            <option value="app">服务运行日志</option>
-          </select>
-          <button class="btn sm" id="log-refresh">刷新</button>
-          <label class="switch" style="margin-left:14px;">
-            <input type="checkbox" id="log-auto" checked>
-            <span class="track"></span>
-            <span class="switch-label">自动刷新（5s）</span>
-          </label>
-        </div>
-        <div class="log-box" id="log-box"></div>
-      </section>
-
     </div>
   </main>
 </div>
 
 <div class="modal-mask" id="modal-sub">
   <div class="modal">
-    <div class="modal-head"><h3>添加订阅</h3><button class="modal-close" data-close="modal-sub">×</button></div>
+    <div class="modal-head">
+      <div><span class="eyebrow">SUBSCRIPTION</span><h3>添加订阅</h3></div>
+      <button class="modal-close" data-close="modal-sub" aria-label="关闭">×</button>
+    </div>
     <div class="modal-body">
       <div class="field">
         <label>订阅地址 <span class="req">*</span></label>
@@ -259,15 +376,19 @@ curl -x socks5://127.0.0.1:1080 https://example.com
 
 <div class="modal-mask" id="modal-import">
   <div class="modal">
-    <div class="modal-head"><h3>导入节点链接</h3><button class="modal-close" data-close="modal-import">×</button></div>
+    <div class="modal-head">
+      <div><span class="eyebrow">IMPORT</span><h3>导入节点链接</h3></div>
+      <button class="modal-close" data-close="modal-import" aria-label="关闭">×</button>
+    </div>
     <div class="modal-body">
       <div class="field">
         <label>分组名称</label>
         <input type="text" id="import-group" value="手动导入">
       </div>
       <div class="field">
-        <label>分享链接（每行一条，支持 ss / ssr / vmess / vless / trojan / hy2 / tuic）</label>
+        <label>分享链接（每行一条）</label>
         <textarea id="import-text" placeholder="ss://...&#10;vmess://...&#10;vless://...&#10;trojan://..."></textarea>
+        <div class="desc">支持 ss / ssr / vmess / vless / trojan / hysteria2 / tuic</div>
       </div>
     </div>
     <div class="modal-foot">
@@ -278,8 +399,10 @@ curl -x socks5://127.0.0.1:1080 https://example.com
 </div>
 
 <div class="modal-mask" id="modal-login">
-  <div class="modal" style="max-width:420px;">
-    <div class="modal-head"><h3>访问令牌登录</h3></div>
+  <div class="modal modal-sm">
+    <div class="modal-head">
+      <div><span class="eyebrow">AUTH</span><h3>访问令牌登录</h3></div>
+    </div>
     <div class="modal-body">
       <div class="field">
         <label>访问令牌</label>

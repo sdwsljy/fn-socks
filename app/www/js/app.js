@@ -10,7 +10,7 @@ const VIEWS = {
   overview: ["概览", "OVERVIEW"],
   subs: ["节点订阅", "SUBSCRIPTIONS"],
   nodes: ["节点列表", "NODES"],
-  socks: ["SOCKS 配置", "SOCKS"],
+  socks: ["代理端口", "SOCKS"],
   logs: ["运行日志", "LOGS"],
 };
 
@@ -714,9 +714,10 @@ async function init() {
   await ensureAuth();
   // 状态轮询
   state.statusTimer = setInterval(loadStatus, 5000);
+  // 先载入节点，避免概览面板在节点数据到达前渲染为空
+  await loadNodes();
   loadStatus();
   loadSubs();
-  loadNodes();
   setInterval(() => {
     if ($("#log-auto").checked) refreshLogs();
   }, 5000);
