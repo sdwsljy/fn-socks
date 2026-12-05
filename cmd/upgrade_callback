@@ -4,10 +4,13 @@ set -u
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
 
-if [ "$(id -u)" = "0" ] && [ -n "${TRIM_USERNAME:-}" ] && [ -n "${TRIM_PKGVAR:-}" ] && [ -d "$TRIM_PKGVAR" ]; then
-  GROUP="${TRIM_GROUPNAME:-$TRIM_USERNAME}"
-  chown -R "$TRIM_USERNAME:$GROUP" "$TRIM_PKGVAR" 2>/dev/null || true
-  chmod 0700 "$TRIM_PKGVAR" 2>/dev/null || true
+if [ "$(id -u)" = "0" ] && [ -n "${TRIM_USERNAME:-}" ] && [ -n "${TRIM_PKGVAR:-}" ]; then
+  mkdir -p "$TRIM_PKGVAR" 2>/dev/null || true
+  if [ -d "$TRIM_PKGVAR" ]; then
+    GROUP="${TRIM_GROUPNAME:-$TRIM_USERNAME}"
+    chown -R "$TRIM_USERNAME:$GROUP" "$TRIM_PKGVAR" 2>/dev/null || true
+    chmod 0700 "$TRIM_PKGVAR" 2>/dev/null || true
+  fi
 fi
 
 "$DIR/verify_app"

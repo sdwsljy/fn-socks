@@ -1,5 +1,5 @@
 appname=fn-socks
-version=1.1.1
+version=1.1.2
 display_name=SOCKS 代理
 desc=<b>一站式 SOCKS5 / HTTP 代理管理</b><br>导入 ss / ssr / vmess / vless / trojan / hysteria / hysteria2 / tuic 等节点订阅，支持 base64、Clash YAML、sing-box JSON、SSD 等常见格式。<br>可为每个代理端口指定独立出口节点，支持多端口、用户名密码认证、核心自启动、TCP 测速、订阅定时更新与流量/到期信息展示。<br>内置 sing-box 1.14.7 核心，节点与配置全部保存在本机，不依赖外部面板或云服务。
 source=thirdparty
@@ -16,4 +16,4 @@ desktop_uidir=ui
 desktop_applaunchname=fn-socks.main
 install_dep_apps=python312
 disable_authorization_path=true
-changelog=1.1.1: 修复访问令牌文件无法写入时仍静默启动的问题，启动失败会写入明确错误；令牌文件不可读或为空时自动重建；登录页显示令牌文件绝对路径；新增 cmd/main token 命令查看令牌。1.1.0: 修复刷新单个订阅时可能误切其他订阅或手动节点；启动健康检查失败时清理残留进程与 PID；停止时等待并复核进程身份，避免残留或误杀；禁止代理端口占用 Web 管理端口；修改代理用户名时必须同时提供新密码；SOCKS 链接要求用户名密码成对。
+changelog=1.1.2: 安装和升级时主动创建应用数据目录并交给应用包用户，修复全新安装或从旧 root 版本升级后 /vol1/@appdata/fn-socks 不可写、无法生成 auth_token 的问题。1.1.1: 修复访问令牌文件无法写入时仍静默启动的问题，启动失败会写入明确错误；令牌文件不可读或为空时自动重建；登录页显示令牌文件绝对路径；新增 cmd/main token 命令查看令牌。1.1.0: 修复刷新单个订阅时可能误切其他订阅或手动节点；启动健康检查失败时清理残留进程与 PID；停止时等待并复核进程身份，避免残留或误杀；禁止代理端口占用 Web 管理端口；修改代理用户名时必须同时提供新密码；SOCKS 链接要求用户名密码成对。

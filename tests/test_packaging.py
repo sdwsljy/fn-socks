@@ -89,6 +89,15 @@ class TestFnosPackaging(unittest.TestCase):
         self.assertNotIn("apt-get", install)
         self.assertIn("install_dep_apps", read_manifest())
 
+    def test_install_prepares_writable_data_dir(self):
+        install = (ROOT / "cmd" / "install_init").read_text(encoding="utf-8")
+        self.assertIn('mkdir -p "$PKGVAR"', install)
+        self.assertIn('chown -R "$TRIM_USERNAME:$GROUP" "$PKGVAR"', install)
+        for name in ("install_callback", "upgrade_callback"):
+            callback = (ROOT / "cmd" / name).read_text(encoding="utf-8")
+            self.assertIn('mkdir -p "$TRIM_PKGVAR"', callback)
+            self.assertIn('chown -R "$TRIM_USERNAME:$GROUP" "$TRIM_PKGVAR"', callback)
+
     def test_token_can_be_read_from_cmd_main(self):
         main = (ROOT / "cmd" / "main").read_text(encoding="utf-8")
         self.assertIn('TOKEN_FILE="$DATA_DIR/auth_token"', main)
