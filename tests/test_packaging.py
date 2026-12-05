@@ -103,6 +103,12 @@ class TestFnosPackaging(unittest.TestCase):
         self.assertIn('TOKEN_FILE="$DATA_DIR/auth_token"', main)
         self.assertIn("token)", main)
         self.assertIn("cat \"$TOKEN_FILE\"", main)
+        self.assertIn("SHARE_TOKEN", main)
+
+    def test_declares_data_share_for_token_copy(self):
+        resource = json.loads((ROOT / "config" / "resource").read_text(encoding="utf-8"))
+        shares = resource.get("data-share", {}).get("shares", [])
+        self.assertEqual([s.get("name") for s in shares], ["fn-socks"])
 
 
 if __name__ == "__main__":

@@ -99,6 +99,70 @@ def _resolve_auth_token(args, data_dir, logger):
     return new_token
 
 
+def _share_dirs():
+    """返回应用声明共享目录的候选路径，优先使用 fnOS 注入的 TRIM_DATA_SHARE_PATHS。"""
+    raw = os.environ.get("TRIM_DATA_SHARE_PATHS", "")
+    dirs = [p.strip() for p in raw.split(os.pathsep) if p.strip()]
+    if dirs:
+        return dirs
+    appdest = os.environ.get("TRIM_APPDEST", "")
+    if appdest:
+        parent = os.path.dirname(appdest)
+        for leaf in ("share/fn-socks", "shares/fn-socks", "share", "shares"):
+            path = os.path.join(parent, leaf)
+            if os.path.isdir(path):
+                dirs.append(path)
+                break
+    return dirs
+
+
+def _publish_token_to_share(token, logger):
+    """把登录令牌副本写到用户可见共享目录，方便不熟悉应用私有目录的用户查找。
+
+    权威令牌仍在 data_dir/auth_token；共享目录只放副本。副本权限 0600，
+    只有应用包用户和 root 可读，避免同一共享目录的其他用户拿到管理权限。
+    写入失败不影响登录。
+    """
+    if not token:
+        return ""
+    dirs = _share_dirs()
+    if not dirs:
+        logger.info("未找到数据共享目录，跳过登录令牌副本")
+        return ""
+    target = os.path.join(dirs[0], TOKEN_FILE)
+    tmp_path = target + ".tmp"
+    try:
+        fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(token)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp_path, 0o600)
+        os.replace(tmp_path, target)
+    except OSError as e:
+        try:
+            if os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+        except OSError:
+            pass
+        logger.warn("写入共享目录令牌副本失败: %s (%s)" % (target, e))
+        return ""
+    note_path = os.path.join(dirs[0], "登录令牌说明.txt")
+    if not os.path.exists(note_path):
+        try:
+            with open(note_path, "w", encoding="utf-8") as f:
+                f.write(
+                    "本目录的 auth_token 是 fn-socks 登录令牌。\n"
+                    "拥有该文件等同于拥有 fn-socks 管理后台登录权限，请勿转发或公开分享。\n"
+                    "令牌也可在 SSH 中执行 sudo /var/apps/fn-socks/cmd/main token 查看。\n"
+                )
+            os.chmod(note_path, 0o644)
+        except OSError as e:
+            logger.warn("写入共享目录说明失败: %s (%s)" % (note_path, e))
+    logger.warn("共享目录登录令牌副本: %s（包含管理后台凭据，请限制共享权限）" % target)
+    return target
+
+
 def auto_start_core(store, core, logger):
     """核心自启动：后端启动时自动恢复代理核心。
 
@@ -176,6 +240,7 @@ def main(argv=None):
     except RuntimeError as e:
         logger.error(str(e))
         return 1
+    share_token_path = _publish_token_to_share(auth_token, logger)
 
     ctx = api_mod.AppContext(
         store=store,
@@ -187,6 +252,7 @@ def main(argv=None):
         auth_token=auth_token,
         service_port=args.port,
         token_path=os.path.join(data_dir, TOKEN_FILE),
+        share_token_path=share_token_path or None,
     )
 
     app = App(auth_token=auth_token, logger=logger)

@@ -73,6 +73,27 @@ class TestAuthToken(unittest.TestCase):
         joined = "\n".join(msg for _, msg in self.log.messages)
         self.assertIn(os.path.join(self.data_dir, "auth_token"), joined)
 
+    def test_publishes_token_copy_to_data_share(self):
+        share = os.path.join(self.tmp.name, "share")
+        os.makedirs(share)
+        with mock.patch.dict(os.environ, {"TRIM_DATA_SHARE_PATHS": share}):
+            target = app_main._publish_token_to_share("shared-token", self.log)
+        self.assertEqual(target, os.path.join(share, "auth_token"))
+        with open(target, "r", encoding="utf-8") as f:
+            self.assertEqual(f.read(), "shared-token")
+        self.assertTrue(os.path.isfile(os.path.join(share, "登录令牌说明.txt")))
+        self.assertFalse(os.path.exists(target + ".tmp"))
+
+    def test_share_publish_failure_does_not_raise(self):
+        with mock.patch.dict(os.environ, {"TRIM_DATA_SHARE_PATHS": os.path.join(self.tmp.name, "missing")}):
+            self.assertEqual(app_main._publish_token_to_share("token", self.log), "")
+
+    def test_share_paths_use_first_trim_path(self):
+        first = os.path.join(self.tmp.name, "one")
+        second = os.path.join(self.tmp.name, "two")
+        with mock.patch.dict(os.environ, {"TRIM_DATA_SHARE_PATHS": first + os.pathsep + second}):
+            self.assertEqual(app_main._share_dirs(), [first, second])
+
 
 if __name__ == "__main__":
     unittest.main()

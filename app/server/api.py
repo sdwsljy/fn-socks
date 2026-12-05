@@ -14,7 +14,7 @@ from .web import HTTPError, Response
 
 class AppContext(object):
     def __init__(self, store, subs, core, logger=None, core_log_path=None, app_log_path=None,
-                 auth_token=None, service_port=None, token_path=None):
+                 auth_token=None, service_port=None, token_path=None, share_token_path=None):
         self.store = store
         self.subs = subs
         self.core = core
@@ -24,6 +24,7 @@ class AppContext(object):
         self.auth_token = auth_token  # Web 访问令牌（None 表示未启用鉴权）
         self.service_port = service_port  # Web 管理端口，代理监听不得占用
         self.token_path = token_path  # 仅用于登录页提示路径，绝不返回 token 本身
+        self.share_token_path = share_token_path  # 共享目录副本，仅用于登录页提示
         self._test_lock = threading.Lock()
 
 
@@ -82,11 +83,14 @@ def register_routes(app, ctx):
     def auth_status(req):
         # 免鉴权：仅告知前端是否启用了令牌和令牌文件位置，绝不返回 token 本身
         token_path = ctx.token_path or ""
+        share_path = ctx.share_token_path or ""
         return {
             "ok": True,
             "require_auth": bool(ctx.auth_token),
             "token_path": token_path,
             "token_exists": bool(token_path and os.path.isfile(token_path)),
+            "share_token_path": share_path,
+            "share_token_exists": bool(share_path and os.path.isfile(share_path)),
         }
 
     @app.route("POST", r"/api/auth/login")

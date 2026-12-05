@@ -1,6 +1,6 @@
 #!/bin/bash
 # fn-socks - 服务启停主脚本
-# 用法: main start|stop|status
+# 用法: main start|stop|status|token
 
 SERVICE_NAME="fn-socks"
 LOG="${TRIM_TEMP_LOGFILE:-/dev/stderr}"
@@ -13,6 +13,10 @@ WWW_DIR="$TRIM_APPDEST/www"
 DATA_DIR="$TRIM_PKGVAR"
 PID_FILE="$DATA_DIR/server.pid"
 TOKEN_FILE="$DATA_DIR/auth_token"
+SHARE_TOKEN=""
+if [ -n "${TRIM_DATA_SHARE_PATHS:-}" ]; then
+  SHARE_TOKEN="${TRIM_DATA_SHARE_PATHS%%:*}/auth_token"
+fi
 PORT="${TRIM_SERVICE_PORT:-15666}"
 
 ensure_dirs() {
@@ -203,11 +207,20 @@ case "$1" in
   stop) stop; exit $? ;;
   status) status ;;
   token)
+    FOUND=0
     if [ -s "$TOKEN_FILE" ]; then
       echo "令牌文件: $TOKEN_FILE"
       cat "$TOKEN_FILE"
       echo
-    else
+      FOUND=1
+    fi
+    if [ -n "$SHARE_TOKEN" ] && [ -s "$SHARE_TOKEN" ]; then
+      echo "共享目录副本: $SHARE_TOKEN"
+      cat "$SHARE_TOKEN"
+      echo
+      FOUND=1
+    fi
+    if [ "$FOUND" -eq 0 ]; then
       echo "未找到访问令牌文件: $TOKEN_FILE" >&2
       exit 1
     fi
