@@ -1,3 +1,8 @@
 #!/bin/bash
-# 升级完成回调
+# 升级完成回调：把旧 root 版本的数据目录迁移给应用包用户
+set -u
+if [ "$(id -u)" = "0" ] && [ -n "${TRIM_USERNAME:-}" ] && [ -n "${TRIM_PKGVAR:-}" ] && [ -d "$TRIM_PKGVAR" ]; then
+  GROUP="${TRIM_GROUPNAME:-$TRIM_USERNAME}"
+  chown -R "$TRIM_USERNAME:$GROUP" "$TRIM_PKGVAR" 2>/dev/null || true
+fi
 exit 0

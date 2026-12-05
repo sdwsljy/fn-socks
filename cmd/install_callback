@@ -1,3 +1,8 @@
 #!/bin/bash
-# 安装完成回调：无需额外处理
+# 安装完成回调：修正从 root 版本升级时遗留的数据目录所有权
+set -u
+if [ "$(id -u)" = "0" ] && [ -n "${TRIM_USERNAME:-}" ] && [ -n "${TRIM_PKGVAR:-}" ] && [ -d "$TRIM_PKGVAR" ]; then
+  GROUP="${TRIM_GROUPNAME:-$TRIM_USERNAME}"
+  chown -R "$TRIM_USERNAME:$GROUP" "$TRIM_PKGVAR" 2>/dev/null || true
+fi
 exit 0

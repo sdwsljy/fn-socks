@@ -43,7 +43,7 @@ fn-socks/
 ├── ICON.PNG / ICON_256.PNG  # 应用图标（64 / 256）
 ├── LICENSE
 ├── config/
-│   ├── privilege            # 权限声明（root 运行，便于管理 sing-box 与日志）
+│   ├── privilege            # 权限声明（package 包用户运行）
 │   └── resource
 ├── cmd/                     # 生命周期脚本：main / install_* / uninstall_* / upgrade_* / config_*
 ├── app/
@@ -69,15 +69,29 @@ fn-socks/
 > Windows 上用 fnpack 打包——Windows 文件系统没有 Unix 执行位，会导致包内
 > `cmd/*` 脚本丢失可执行权限，飞牛安装时提示「执行脚本出错」。
 
-1. 安装官方打包工具 `fnpack`（[下载](https://developer.fnnas.com/docs/cli/fnpack)），在 Linux 上执行：
+1. 安装官方打包工具 `fnpack`（[下载](https://developer.fnnas.com/docs/cli/fnpack)），
+   正式发布需使用 **1.3.3 及以上** 并先导入开发者证书：
+
+   ```bash
+   fnpack cert import -key developer.key -crt developer.crt
+   fnpack cert status
+   ```
+
+   在 Linux 上执行：
 
    ```bash
    cd fn-socks
    # build.sh 会在缺少核心时自动下载并校验 sing-box 1.14.7（linux-amd64/arm64）
-   ./tools/build.sh          # 生成 fn-socks.fpk
+   ./tools/build.sh          # 默认签名，生成 fn-socks_<version>_x86.fpk
    ```
 
-   也可以手动准备核心后再打包：
+   仅本地调试、不准备上架时才可以关闭签名（**不能提交应用中心**）：
+
+   ```bash
+   FN_SOCKS_NOSIGN=1 ./tools/build.sh
+   ```
+
+   也可以手动准备核心后打包：
 
    ```bash
    python3 tools/fetch_core.py --dest app/bin
@@ -87,9 +101,12 @@ fn-socks/
 2. 将 `.fpk` 上传到飞牛系统：**应用中心 → 本地安装**，或 SSH 执行
    `appcenter-cli install-fpk fn-socks.fpk --volume 1`。
 
-3. 安装完成后（见 `cmd/install_init`）：
-   - 检查 `python3`（缺失时尝试 `apt install python3`）
-   - 校验包内自带的 sing-box 核心（`app/bin/sing-box`，构建时已下载并校验，**安装时无需联网下载**）
+3. 安装时（见 `cmd/install_init`）：
+   - 由 manifest 的 `install_dep_apps=python312` 自动安装官方 Python 运行时，
+     应用内不再执行 `apt-get`；
+   - 校验包内自带的 sing-box 核心（`app/bin/sing-box`，构建时已下载并校验，**安装时无需联网下载**）；
+   - 从 1.0.4（root 运行）升级时，安装脚本会把 `$TRIM_PKGVAR` 数据目录迁移给应用包用户；
+     若迁移失败，启动时会提示“数据目录不可写”，请检查目录归属。
 
 4. 打开应用（Web 端口 **15666**）→ **节点订阅 → 添加订阅** → 粘贴机场订阅链接 →
    更新；再到 **节点列表** 选择当前节点，在 **代理配置** 中启用并应用（SOCKS5 / HTTP 同一端口）。

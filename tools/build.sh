@@ -1,6 +1,16 @@
 #!/bin/bash
 # 在 Linux/macOS 上构建 fnOS 应用包（.fpk）
-# 依赖: fnpack (https://developer.fnnas.com/docs/cli/fnpack) + python3
+# 依赖: fnpack >= 1.3.3 (https://developer.fnnas.com/docs/cli/fnpack) + python3
+#
+# 正式发布（默认签名）:
+#   fnpack cert import -key developer.key -crt developer.crt
+#   ./tools/build.sh
+#
+# 临时本地调试（不签名，不能上架）:
+#   FN_SOCKS_NOSIGN=1 ./tools/build.sh
+#
+# 也可显式指定证书:
+#   FN_SOCKS_KEY=developer.key FN_SOCKS_CERT=developer.crt ./tools/build.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -27,11 +37,27 @@ fi
 
 chmod +x cmd/* tools/*.py tools/*.sh 2>/dev/null || true
 
-if command -v fnpack >/dev/null 2>&1; then
-  fnpack build .
-else
+if ! command -v fnpack >/dev/null 2>&1; then
   echo "未找到 fnpack，请先安装："
-  echo "  curl -fsSL -o /usr/local/bin/fnpack https://static2.fnnas.com/fnpack/fnpack-1.2.3-linux-amd64"
+  echo "  curl -fsSL -o /usr/local/bin/fnpack https://static2.fnnas.com/fnpack/fnpack-1.3.4-linux-amd64"
   echo "  chmod +x /usr/local/bin/fnpack"
   exit 1
 fi
+
+if [ "${FN_SOCKS_NOSIGN:-0}" = "1" ]; then
+  echo "警告: 使用 --nosign 构建，仅用于本地调试，不能提交应用中心。" >&2
+  fnpack build --nosign .
+  exit $?
+fi
+
+SIGN_ARGS=()
+if [ -n "${FN_SOCKS_KEY:-}" ] || [ -n "${FN_SOCKS_CERT:-}" ]; then
+  if [ -z "${FN_SOCKS_KEY:-}" ] || [ -z "${FN_SOCKS_CERT:-}" ]; then
+    echo "FN_SOCKS_KEY 与 FN_SOCKS_CERT 必须同时提供" >&2
+    exit 1
+  fi
+  SIGN_ARGS+=(--key "$FN_SOCKS_KEY" --cert "$FN_SOCKS_CERT")
+fi
+
+# 不传 --key/--cert 时，fnpack 使用 fnpack cert import 导入的本地证书。
+fnpack build "${SIGN_ARGS[@]}" .

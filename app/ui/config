@@ -7,7 +7,10 @@
       "protocol": "http",
       "port": "15666",
       "url": "/",
-      "allUsers": true
+      "allUsers": false,
+      "control": {
+        "accessPerm": "readonly"
+      }
     }
   }
 }
